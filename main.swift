@@ -83,6 +83,10 @@ enum Preview {
         safe.warnings.sample(nil)
         write(DriveSafetyFacts(warnings: safe.warnings).padding(), to: prefix + "-safety-unknown.png", width: 300, dark: false)
         print("Drive safety: fresh empty queue, confirmed backup and stale telemetry passed")
+        if !developerOnly {
+            renderPanelAndSearch(prefix: prefix, monitor: up)
+            if CommandLine.arguments.contains("--polish-only") { return }
+        }
         let sm = SettingsModel()
         let warning = sampleMonitor()
         warning.warnings.messages = ["Uploads were still queued before sleep. Keep the writeback cache on this Mac until JuiceFS finishes uploading."]
@@ -100,6 +104,17 @@ enum Preview {
         }
         write(DeveloperPage(m: up, sm: sm, sample: true).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
         write(S3CostPage(model: up.s3Cost).padding(28), to: prefix + "-cost.png", width: 720, dark: false)
+        write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
+        write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
+        write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)
+        write(CachePage(m: up, sm: sm).padding(28), to: prefix + "-cache.png", width: 720, dark: false)
+        write(GeneralPage(m: up, sm: sm).padding(28), to: prefix + "-general.png", width: 720, dark: false)
+        write(NetworkPage(m: up, sm: sm).padding(28), to: prefix + "-network.png", width: 720, dark: false)
+        write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
+        write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
+    }
+
+    private static func renderPanelAndSearch(prefix: String, monitor up: Monitor) {
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 300, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 300, dark: true)
         let steady = sampleMonitor(state: .uploading)
@@ -111,18 +126,15 @@ enum Preview {
         completed.batch = BatchCheck.finished(at: Date().addingTimeInterval(-8))
         write(Panel(m: completed, winUI: WindowUI()), to: prefix + "-panel-receipt.png", width: 300, dark: false)
         write(Panel(m: completed, winUI: WindowUI()), to: prefix + "-panel-receipt-dark.png", width: 300, dark: true)
-        write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
-        write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
-        write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)
-        write(CachePage(m: up, sm: sm).padding(28), to: prefix + "-cache.png", width: 720, dark: false)
-        write(GeneralPage(m: up, sm: sm).padding(28), to: prefix + "-general.png", width: 720, dark: false)
-        write(NetworkPage(m: up, sm: sm).padding(28), to: prefix + "-network.png", width: 720, dark: false)
-        write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
-        write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
-        let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
-                    "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
-            .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
-        let rows = VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, selected: $0.id == 1, open: {}, reveal: {}) } }.padding(.horizontal, 18).padding(.vertical, 8)
+        let hits = ["leadership-academy/course-018/feedback.pdf", "leadership-academy/course-019/feedback-summary.pdf",
+                    "leadership-academy/work/feedback-examples.pdf"]
+            .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: false) }
+        let rows = VStack(alignment: .leading, spacing: 0) {
+            SearchFilterChips(query: SearchQuery("in:leader ext:pdf feedback"))
+                .padding(.horizontal, 14).padding(.bottom, 4)
+            VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, selected: $0.id == 1, open: {}, reveal: {}) } }
+                .padding(.horizontal, 18)
+        }.padding(.vertical, 8)
         write(rows, to: prefix + "-search.png", width: 300, dark: false)
         write(rows, to: prefix + "-search-dark.png", width: 300, dark: true)
     }
@@ -290,28 +302,9 @@ struct JuiceBarApp: App {
             print("test:     \(t.arguments().joined(separator: " "))")
             exit(0)
         }
-        // Times loading every path from the metadata database and a few fuzzy queries.
+        // Fixture mode uses only synthetic names; ordinary mode reads SQLite metadata.
         if let i = args.firstIndex(of: "--search-test") {
-            let meta = MountSettings.load().metaURL
-            let db = String(meta.dropFirst("sqlite3://".count))
-            var t = Date()
-            let rows = FileSearch.readPaths(db)
-            print(String(format: "read %d paths in %.0f ms", rows.count, Date().timeIntervalSince(t) * 1000))
-            t = Date()
-            var buf = Data()
-            for r in rows { buf.append(contentsOf: Array(r.path.utf8)); buf.append(10) }
-            let idx = buf.withUnsafeBytes { js_index_new($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
-            print(String(format: "built index of %d in %.0f ms", js_index_len(idx), Date().timeIntervalSince(t) * 1000))
-            let queries = args.count > i + 1 ? [args[i + 1]] : ["begrippen", "dag18beg", "readme", "acad/lead/json", "zzqx"]
-            for q in queries {
-                var items = [UInt32](repeating: 0, count: 5), scores = items, total: UInt32 = 0
-                t = Date()
-                let n = Int(js_search(idx, q, 5, &items, &scores, &total))
-                print(String(format: "\n%@: %d matches in %.1f ms", q, total, Date().timeIntervalSince(t) * 1000))
-                for k in 0..<n { print("  \(scores[k])  \(rows[Int(items[k])].path)") }
-            }
-            js_index_free(idx)
-            exit(0)
+            SearchCheck.run(Array(args.dropFirst(i + 1)))
         }
         // Prints file events on the mount for 12s.
         if args.contains("--watch-test") {

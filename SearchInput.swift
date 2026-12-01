@@ -1,6 +1,24 @@
 import SwiftUI
 import AppKit
 
+/// Holds original native events until the inserted field can accept focus. Keeping this
+/// queue independent from AppKit lets the headless fixture check ordering and cancellation.
+struct SearchFocusQueue<Event> {
+    private(set) var awaiting = false
+    private var events: [Event] = []
+    mutating func request(_ event: Event? = nil) {
+        awaiting = true
+        if let event { events.append(event) }
+    }
+    mutating func append(_ event: Event) { events.append(event) }
+    mutating func ready() -> [Event] {
+        let pending = events
+        cancel()
+        return pending
+    }
+    mutating func cancel() { awaiting = false; events.removeAll() }
+}
+
 final class PanelUI: ObservableObject {
     @Published var searching = false
     @Published var query = ""
@@ -8,22 +26,38 @@ final class PanelUI: ObservableObject {
     weak var searchField: NSSearchField?
     weak var resultFocus: NSView?
     var keyMonitor: Any?
+    private var focus = SearchFocusQueue<NSEvent>()
     let preview = SearchPreviewController()
 
     var composing: Bool { (window?.firstResponder as? NSTextView)?.hasMarkedText() == true }
     var resultsFocused: Bool { resultFocus != nil && window?.firstResponder === resultFocus }
 
-    func beginSearch() {
+    func beginSearch(typing event: NSEvent? = nil) {
+        focus.request(event)
         searching = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self, searching, let field = searchField else { return }
-            window?.makeFirstResponder(field)
-        }
+        focusSearch()
+    }
+
+    func bufferPendingInput(_ event: NSEvent) -> Bool {
+        guard searching, focus.awaiting, event.keyCode != 53,
+              event.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
+        focus.append(event)
+        return true
+    }
+
+    func focusSearch() {
+        guard searching, focus.awaiting, let field = searchField, let window = field.window,
+              window.makeFirstResponder(field) else { return }
+        self.window = window
+        // Post in reverse at the front so the first original event is delivered first,
+        // ahead of later queued typing. AppKit retains Shift and IME interpretation.
+        for event in focus.ready().reversed() { NSApp.postEvent(event, atStart: true) }
     }
 
     func endSearch() {
         searching = false
         query = ""
+        focus.cancel()
         window?.makeFirstResponder(nil)
     }
 }
@@ -31,6 +65,13 @@ final class PanelUI: ObservableObject {
 /// Native field editor keeps marked text and input-method cancellation in AppKit.
 struct PanelSearchField: NSViewRepresentable {
     @ObservedObject var ui: PanelUI
+    final class Field: NSSearchField {
+        var mounted: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { mounted?() }
+        }
+    }
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         let ui: PanelUI
         init(_ ui: PanelUI) { self.ui = ui }
@@ -40,8 +81,9 @@ struct PanelSearchField: NSViewRepresentable {
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator(ui) }
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
+        field.mounted = { [weak ui] in ui?.focusSearch() }
         field.placeholderString = "Search all files"
         field.controlSize = .small
         field.font = .systemFont(ofSize: 11)
@@ -50,7 +92,7 @@ struct PanelSearchField: NSViewRepresentable {
         ui.searchField = field
         return field
     }
-    func updateNSView(_ field: NSSearchField, context: Context) {
+    func updateNSView(_ field: Field, context: Context) {
         ui.searchField = field
         // Replacing a marked string would commit or destroy an active IME composition.
         if !ui.composing && field.stringValue != ui.query { field.stringValue = ui.query }

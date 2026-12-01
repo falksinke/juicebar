@@ -80,6 +80,7 @@ struct Panel: View {
                 VStack(spacing: 0) {
                     PanelSearchField(ui: ui).frame(height: 22)
                         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
+                    filterChips
                     HStack {
                         Text(searchStatus).contentTransition(.numericText())
                         Spacer(minLength: 6)
@@ -112,11 +113,14 @@ struct Panel: View {
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
         .animation(Motion.smooth, value: hasQuery)
-        .background(WindowReader { [ui] w in ui.window = w; ui.preview.attach(to: w) })
+        .background {
+            if !CommandLine.arguments.contains("--render-ui") {
+                WindowReader { [ui] w in ui.window = w; ui.preview.attach(to: w) }
+            }
+        }
         .onChange(of: ui.query) { _, q in finder.search(q) }
-        .onChange(of: finder.selectedHit) { _, hit in ui.preview.updateSelection(hit) }
         .onChange(of: ui.searching) { _, on in
-            if on { finder.refresh(force: finder.indexed == 0); ui.beginSearch() }
+            if on { finder.refresh(force: finder.indexed == 0) }
         }
         .onAppear { watchKeys() }
         .onDisappear { stopKeys() }
@@ -127,6 +131,7 @@ struct Panel: View {
         guard ui.keyMonitor == nil else { return }
         ui.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [ui, finder] e in
             guard e.window != nil, e.window === ui.window else { return e }
+            if MainActor.assumeIsolated({ ui.bufferPendingInput(e) }) { return nil }
             let handled = MainActor.assumeIsolated { () -> Bool in
                 let flags = e.modifierFlags
                 let action = PanelSearchKey.route(code: e.keyCode, characters: e.charactersIgnoringModifiers ?? "",
@@ -148,7 +153,7 @@ struct Panel: View {
                     guard !finder.hits.isEmpty, let target = ui.resultFocus else { return false }
                     ui.window?.makeFirstResponder(target)
                 case .editor: ui.beginSearch()
-                case .type(let text): ui.query = text; ui.beginSearch()
+                case .type: ui.beginSearch(typing: e)
                 case .none: return false
                 }
                 return true
@@ -159,6 +164,19 @@ struct Panel: View {
 
     private func stopKeys() {
         if let k = ui.keyMonitor { NSEvent.removeMonitor(k); ui.keyMonitor = nil }
+    }
+
+    @ViewBuilder private var filterChips: some View {
+        let query = SearchQuery(ui.query)
+        if !query.filters.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                SearchFilterChips(query: query) { token in
+                    ui.query = query.removing(token)
+                    ui.beginSearch()
+                }
+            }
+            .padding(.horizontal, 14).padding(.bottom, 4)
+        }
     }
 
     private var searchStatus: String {

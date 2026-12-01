@@ -25,13 +25,6 @@ final class SearchPreviewController: NSResponder, QLPreviewPanelDataSource, QLPr
         panel.orderFront(nil)
     }
 
-    func updateSelection(_ hit: SearchHit?) {
-        guard let panel = previewPanel, panel.isVisible,
-              panel.currentController as AnyObject? === self, let hit else { return }
-        item = hit.url as NSURL
-        panel.reloadData()
-    }
-
     func close() -> Bool {
         guard let panel = previewPanel, panel.isVisible else { return false }
         panel.orderOut(nil)

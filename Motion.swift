@@ -239,8 +239,14 @@ struct Milkshake: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var glyph: some View {
-        Image(nsImage: milkshakeImage(state, size: size)).renderingMode(.template)
-            .foregroundStyle(tint ?? .primary)
+        Group {
+            if !MotionVisibility.enabled, let bitmap = previewMilkshake(state, size: size) {
+                Image(decorative: bitmap, scale: 2).renderingMode(.template)
+            } else {
+                Image(nsImage: milkshakeImage(state, size: size)).renderingMode(.template)
+            }
+        }
+        .foregroundStyle(tint ?? .primary)
     }
 
     var body: some View {

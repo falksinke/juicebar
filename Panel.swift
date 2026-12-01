@@ -270,6 +270,26 @@ struct Panel: View {
                 }
                 .transition(.opacity)
             }
+            if showsBar || m.batch.notifyArmed {
+                HStack(spacing: 5) {
+                    if let eta = m.batch.eta {
+                        Text("About \(batchDuration(eta)) remaining")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                        InfoButton(text: Explain.text["upload-eta"]!, title: "upload time remaining")
+                    }
+                    Spacer(minLength: 0)
+                    Button(m.batch.notifyArmed ? "Cancel notification" : "Notify me when done") {
+                        m.toggleQueueNotification()
+                    }
+                    .buttonStyle(TextLinkStyle()).font(.system(size: 11))
+                    .disabled(m.notificationRequestPending || (!m.batch.notifyArmed && !m.canNotifyWhenClear))
+                    InfoButton(text: Explain.text["queue-notification"]!, title: "queue notification")
+                }
+            }
+            if let message = m.notificationMessage {
+                Text(message).font(.system(size: 10)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if showsBar {
                 VolumeBar(value: m.progress, active: m.state == .uploading)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))

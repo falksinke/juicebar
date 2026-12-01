@@ -232,6 +232,40 @@ final class Monitor: ObservableObject {
 
     @Published var newUploadError = false
     @Published var batch = UploadBatch()
+    @Published var notificationRequestPending = false
+    @Published var notificationMessage: String?
+
+    var canNotifyWhenClear: Bool {
+        batch.canArm && last.map { Date().timeIntervalSince($0.1) <= 6 } == true
+    }
+
+    func toggleQueueNotification() {
+        if batch.notifyArmed {
+            batch.cancelNotification()
+            notificationMessage = nil
+            return
+        }
+        guard canNotifyWhenClear, !notificationRequestPending else { return }
+        let requestedMount = snap, requestedPath = mountPath, requestedAddress = metricsAddr
+        notificationRequestPending = true
+        notificationMessage = nil
+        Task {
+            defer { notificationRequestPending = false }
+            do {
+                guard try await BatchNotification.authorize() else {
+                    notificationMessage = "Allow JuiceBar notifications in System Settings."
+                    return
+                }
+                guard canNotifyWhenClear, snap.sameMount(as: requestedMount), mountPath == requestedPath, metricsAddr == requestedAddress else {
+                    notificationMessage = "Queue changed; choose Notify again while uploads are pending."
+                    return
+                }
+                batch.armNotification()
+            } catch {
+                notificationMessage = "Could not enable notification: " + error.localizedDescription
+            }
+        }
+    }
     private var last: (Snapshot, Date)?
     private var timer: Timer?
     private let watcher = FileWatcher()
@@ -293,6 +327,7 @@ final class Monitor: ObservableObject {
         writeback = s.bool("writeback")
         if metricsAddr != s.get("metrics") || (s.exists && s.mountPoint != mountPath) {
             last = nil
+            batch = UploadBatch()
             newUploadError = false
         }
         metricsAddr = s.get("metrics")
@@ -368,7 +403,12 @@ final class Monitor: ObservableObject {
         badges?.metrics(parsed)
         let now = Date()
         s3Cost.observe(parsed?.s3Meter, at: now)
-        batch.observe(parsed, at: now)
+        if batch.observe(parsed, at: now) {
+            Task {
+                do { try await BatchNotification.deliver() }
+                catch { notificationMessage = "Could not deliver notification: " + error.localizedDescription }
+            }
+        }
         if batchDone != batch.done { batchDone = batch.done }
         if batchTotal != batch.total { batchTotal = batch.total }
         defer { menuStatus.update(state, text: menuText, mounting: mounting) }
@@ -387,14 +427,16 @@ final class Monitor: ObservableObject {
             last = nil
             return
         }
-        var putDelta = 0.0
         var upload = 0.0
         var download = 0.0
         if let (prev, t) = last, now.timeIntervalSince(t) > 0.1, s.sameMount(as: prev) {
             let dt = now.timeIntervalSince(t)
-            putDelta = max(0, s.putBytes - prev.putBytes)
-            upload = putDelta / dt
-            download = max(0, (s.getBytes - prev.getBytes) / dt)
+            if s.measured.contains(.put), prev.measured.contains(.put) {
+                upload = max(0, s.putBytes - prev.putBytes) / dt
+            }
+            if s.measured.contains(.get), prev.measured.contains(.get) {
+                download = max(0, s.getBytes - prev.getBytes) / dt
+            }
         }
         if upRate != upload { upRate = upload }
         if downRate != download { downRate = download }

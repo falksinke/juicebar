@@ -3,6 +3,9 @@ import SwiftUI
 /// The longer explanation behind each setting's (i) button, keyed by `juicefs mount` flag
 /// or, for settings that aren't flags, by a short name.
 enum Explain {
+    static let waitingToUpload = "Bytes still in the local JuiceFS staging queue. Closing the lid can interrupt their upload. Unknown means the staging gauge is missing or the latest sample is stale."
+    static let metadataBackup = "Time since the latest successful metadata backup confirmed by JuiceFS metrics or the mount log. The backup records names and block locations. File contents upload separately. Unknown means there is no confirmed backup or current telemetry."
+
     static let cost: [String: String] = [
         "month-to-date": "Estimated charges accrued this UTC month. Storage is prorated using the first inventory as a stand-in for earlier days of the month, up to the estimated creation date. Requests come from mount counters, where gaps can reduce the estimate.",
         "projection": "Adds remaining storage at the current level. For unobserved elapsed time and the rest of the month, it assumes the mount keeps making requests at the pace measured over up to 30 days of uptime. With fewer than seven days of coverage, the estimate is provisional.",

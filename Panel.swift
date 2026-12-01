@@ -256,6 +256,7 @@ struct Panel: View {
                     .transition(.opacity)
                 }
             }
+            DriveSafetyFacts(warnings: m.warnings)
             if showsBar {
                 VolumeBar(value: m.progress, active: m.state == .uploading)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))

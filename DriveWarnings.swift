@@ -63,7 +63,17 @@ final class DriveWarnings: NSObject, ObservableObject, UNUserNotificationCenterD
     private var active: [String: String] = [:]
     private var settings = MountSettings()
     private var absentSince: Date?
-    private var latestBackup: Date?
+    @Published private(set) var latestBackup: Date?
+    @Published private var safetySampleAt: Date?
+    private var stagedBytes: Double?
+
+    func safetyFacts(at now: Date) -> (waiting: String, backup: String) {
+        guard let sample = safetySampleAt, (0...8).contains(now.timeIntervalSince(sample)) else {
+            return ("Unknown", "Unknown")
+        }
+        let waiting = stagedBytes.map { $0 == 0 ? "0 B" : bytes($0) } ?? "Unknown"
+        return (waiting, latestBackup.map(ago) ?? "Unknown")
+    }
     private var pending = false
     private var pendingNoticeAt: Date?
     private var logRevision: [String: Date] = [:]
@@ -74,6 +84,7 @@ final class DriveWarnings: NSObject, ObservableObject, UNUserNotificationCenterD
 
     func configure(_ next: MountSettings) {
         if next.metaURL != settings.metaURL || next.mountPoint != settings.mountPoint {
+            safetySampleAt = nil; stagedBytes = nil
             latestBackup = nil; logRevision = [:]; pending = false; absentSince = nil
             active = [:]; messages = []
         }
@@ -99,11 +110,13 @@ final class DriveWarnings: NSObject, ObservableObject, UNUserNotificationCenterD
 
     func intentionalPause(_ value: Bool) { paused = value; absentSince = nil }
     func sample(_ snapshot: Snapshot?) {
+        stagedBytes = snapshot.flatMap { $0.measured.contains(.stagedBytes) ? $0.stagingBytes : nil }
+        safetySampleAt = snapshot?.reachable == true ? Date() : nil
+        if let timestamp = snapshot?.lastBackup, timestamp > 0 { remember(Date(timeIntervalSince1970: timestamp)) }
         guard live else { return }
         if let snapshot, snapshot.reachable, !snapshot.version.isEmpty {
             pending = snapshot.stagingBlocks > 0 || snapshot.stagingBytes > 0
             if !pending { set("uploads", nil) }
-            if snapshot.lastBackup > 0 { remember(Date(timeIntervalSince1970: snapshot.lastBackup)) }
         }
         let now = Date()
         if settings.exists && (settings.keepAlive || settings.runAtLoad) && !paused && !Monitor.inMountTable(settings.mountPoint) {
@@ -142,7 +155,7 @@ final class DriveWarnings: NSObject, ObservableObject, UNUserNotificationCenterD
 
     private func remember(_ date: Date) {
         guard date <= Date().addingTimeInterval(60) else { return }
-        latestBackup = max(latestBackup ?? date, date)
+        if latestBackup.map({ date > $0 }) ?? true { latestBackup = date }
     }
     private func evaluateBackup(_ now: Date) {
         if let date = latestBackup {

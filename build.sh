@@ -6,7 +6,7 @@ cargo build --release --quiet --manifest-path search/Cargo.toml
 mkdir -p JuiceBar.app/Contents/MacOS
 swiftc -parse-as-library -O \
   -import-objc-header search/juicesearch.h -Lsearch/target/release -ljuicesearch -lsqlite3 \
-  Core.swift Settings.swift Search.swift DriveIcon.swift Explain.swift Icon.swift Motion.swift Panel.swift SettingsPages.swift MainWindow.swift Badge*.swift main.swift \
+  Core.swift Settings.swift Search.swift DriveIcon.swift GitSpeedup.swift Explain.swift Icon.swift Motion.swift Panel.swift SettingsPages.swift MainWindow.swift Badge*.swift main.swift \
   -o JuiceBar.app/Contents/MacOS/JuiceBar
 mkdir -p JuiceBar.app/Contents/Resources
 cp AppIcon.icns VolumeIcon.icns JuiceBar.app/Contents/Resources/

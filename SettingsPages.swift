@@ -334,6 +334,7 @@ struct GeneralPage: View {
 struct AdvancedPage: View {
     @ObservedObject var m: Monitor
     @ObservedObject var sm: SettingsModel
+    @StateObject private var gitFast = GitSpeedup()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -371,6 +372,16 @@ struct AdvancedPage: View {
                                                      }))
                                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
                         }
+                    }
+                }
+            }
+            SettingsGroup(title: "Git") {
+                Card {
+                    InlineRow(title: "Fast git on this drive",
+                              note: gitFast.error ?? "Turns on git's file monitor for repos in \((mountPath as NSString).abbreviatingWithTildeInPath), so git status doesn't check every file.",
+                              info: Explain.text["git-fsmonitor"]) {
+                        Toggle("", isOn: Binding(get: { gitFast.enabled }, set: { gitFast.set($0) }))
+                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                 }
             }

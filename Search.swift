@@ -22,6 +22,8 @@ final class FileSearch: ObservableObject {
     @Published private(set) var indexed = 0
     @Published private(set) var loading = false
     @Published private(set) var unavailable: String?
+    /// The row the arrow keys point at.
+    @Published var selected = 0
 
     private nonisolated let queue = DispatchQueue(label: "juicebar.search", qos: .userInitiated)
     // Only touched on `queue`.
@@ -90,7 +92,7 @@ final class FileSearch: ObservableObject {
         lastQuery = q
         generation += 1
         let gen = generation
-        guard !q.isEmpty else { hits = []; total = 0; return }
+        guard !q.isEmpty else { hits = []; total = 0; selected = 0; return }
         refresh()
         queue.async { [self] in
             guard let index else { return }
@@ -104,6 +106,7 @@ final class FileSearch: ObservableObject {
             }
             DispatchQueue.main.async { [self] in
                 guard gen == generation else { return }
+                if found.map(\.id) != hits.map(\.id) { selected = 0 }
                 hits = found; total = Int(count)
             }
         }
@@ -162,6 +165,13 @@ final class FileSearch: ObservableObject {
             out.append((p, e.folder))
         }
         return out
+    }
+
+    var selectedHit: SearchHit? { hits.indices.contains(selected) ? hits[selected] : nil }
+
+    func move(_ delta: Int) {
+        guard !hits.isEmpty else { return }
+        selected = min(max(selected + delta, 0), hits.count - 1)
     }
 
     func open(_ hit: SearchHit) { NSWorkspace.shared.open(hit.url) }

@@ -114,11 +114,13 @@ struct SettingRow<Content: View>: View {
     let title: String
     let value: String
     var note: String? = nil
+    var info: String? = nil
     @ViewBuilder var control: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 5) {
                 Text(title).font(.system(size: 13))
+                if let info { InfoButton(text: info) }
                 Spacer()
                 Text(value).font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit()
             }

@@ -15,11 +15,15 @@ struct SectionLabel: View {
 struct InlineRow<Control: View>: View {
     let title: String
     var note: String? = nil
+    var info: String? = nil
     @ViewBuilder var control: Control
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13))
+                HStack(spacing: 5) {
+                    Text(title).font(.system(size: 13))
+                    if let info { InfoButton(text: info) }
+                }
                 if let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 12)
@@ -44,13 +48,13 @@ struct FlagRow: View {
     var body: some View {
         switch d.kind {
         case .toggle:
-            InlineRow(title: d.title, note: d.note) {
+            InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                 Toggle("", isOn: Binding(get: { sm.s.bool(d.key) }, set: { sm.s.set(d.key, $0 ? "true" : "false") }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
         case let .stepper(range, step, unit, zero):
             let v = int.wrappedValue
-            InlineRow(title: d.title, note: d.note) {
+            InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                 HStack(spacing: 8) {
                     Text(v == 0 && zero != nil ? zero! : unit.isEmpty ? "\(v)" : "\(v) \(unit)")
                         .font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit()
@@ -60,7 +64,7 @@ struct FlagRow: View {
             }
         case let .choice(options, segmented):
             if segmented {
-                SettingRow(title: d.title, value: options.first { $0.value == text.wrappedValue }?.label ?? text.wrappedValue, note: d.note) {
+                SettingRow(title: d.title, value: options.first { $0.value == text.wrappedValue }?.label ?? text.wrappedValue, note: d.note, info: Explain.text[d.key]) {
                     Picker("", selection: text) {
                         ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
                         if !options.contains(where: { $0.value == text.wrappedValue }) { Text(text.wrappedValue).tag(text.wrappedValue) }
@@ -68,7 +72,7 @@ struct FlagRow: View {
                     .labelsHidden().pickerStyle(.segmented)
                 }
             } else {
-                InlineRow(title: d.title, note: d.note) {
+                InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                     Picker("", selection: text) {
                         ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
                         if !options.contains(where: { $0.value == text.wrappedValue }) { Text(text.wrappedValue).tag(text.wrappedValue) }
@@ -77,11 +81,11 @@ struct FlagRow: View {
                 }
             }
         case let .text(placeholder):
-            InlineRow(title: d.title, note: d.note) {
+            InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                 TextField(placeholder, text: text).textFieldStyle(.roundedBorder).frame(width: 200)
             }
         case .folder:
-            InlineRow(title: d.title, note: d.note) {
+            InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                 HStack(spacing: 8) {
                     Text(text.wrappedValue.isEmpty ? "Default" : (text.wrappedValue as NSString).abbreviatingWithTildeInPath)
                         .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
@@ -95,7 +99,7 @@ struct FlagRow: View {
             }
         case let .gb(range):
             let gb = Binding<Double>(get: { sm.s.cacheGB.rounded() }, set: { sm.s.set(d.key, String(Int($0) * 1024)) })
-            SettingRow(title: d.title, value: "\(Int(gb.wrappedValue)) GB", note: d.note) {
+            SettingRow(title: d.title, value: "\(Int(gb.wrappedValue)) GB", note: d.note, info: Explain.text[d.key]) {
                 Slider(value: gb, in: range, step: 1)
             }
         }
@@ -211,11 +215,11 @@ struct VolumePage: View {
             PageHeader(title: "Volume", sub: "Which JuiceFS volume is mounted, and where.")
             SettingsGroup(title: "Connection") {
                 Card {
-                    InlineRow(title: "Metadata URL", note: "Where the file index lives, for example sqlite3:///path/to/db or redis://host/1.") {
+                    InlineRow(title: "Metadata URL", note: "Where the file index lives, for example sqlite3:///path/to/db or redis://host/1.", info: Explain.text["meta-url"]) {
                         TextField("sqlite3:///…", text: $sm.s.metaURL).textFieldStyle(.roundedBorder).frame(width: 300)
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Mount point") {
+                    InlineRow(title: "Mount point", info: Explain.text["mount-point"]) {
                         HStack(spacing: 8) {
                             Text((sm.s.mountPoint as NSString).abbreviatingWithTildeInPath)
                                 .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
@@ -223,7 +227,7 @@ struct VolumePage: View {
                         }
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "juicefs program") {
+                    InlineRow(title: "juicefs program", info: Explain.text["binary"]) {
                         HStack(spacing: 8) {
                             TextField("/opt/homebrew/bin/juicefs", text: $sm.s.binary).textFieldStyle(.roundedBorder).frame(width: 240)
                             Image(systemName: FileManager.default.isExecutableFile(atPath: sm.s.binary) ? "checkmark.circle" : "xmark.circle")
@@ -299,16 +303,16 @@ struct GeneralPage: View {
             SettingsGroup(title: "Startup") {
                 Card {
                     InlineRow(title: "Open JuiceBar at login",
-                              note: login.needsApproval ? "Allow JuiceBar in System Settings › General › Login Items." : login.error) {
+                              note: login.needsApproval ? "Allow JuiceBar in System Settings › General › Login Items." : login.error, info: Explain.text["login-item"]) {
                         Toggle("", isOn: Binding(get: { login.enabled || login.needsApproval }, set: { login.set($0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Mount at login", note: "Mounts the volume when you log in, even if JuiceBar isn't running.") {
+                    InlineRow(title: "Mount at login", note: "Mounts the volume when you log in, even if JuiceBar isn't running.", info: Explain.text["run-at-load"]) {
                         Toggle("", isOn: $sm.s.runAtLoad).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Restart the mount if it stops", note: "Uses launchd's KeepAlive. Unmount from JuiceBar still works.") {
+                    InlineRow(title: "Restart the mount if it stops", note: "Uses launchd's KeepAlive. Unmount from JuiceBar still works.", info: Explain.text["keep-alive"]) {
                         Toggle("", isOn: $sm.s.keepAlive).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                 }
@@ -316,7 +320,7 @@ struct GeneralPage: View {
 
             SettingsGroup(title: "Appearance") {
                 Card {
-                    SettingRow(title: "Theme", value: ap.mode.rawValue) {
+                    SettingRow(title: "Theme", value: ap.mode.rawValue, info: Explain.text["theme"]) {
                         Picker("", selection: $ap.mode) {
                             ForEach(AppearanceModel.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.labelsHidden().pickerStyle(.segmented)
@@ -336,17 +340,17 @@ struct AdvancedPage: View {
             PageHeader(title: "Advanced")
             SettingsGroup(title: "Finder") {
                 Card {
-                    InlineRow(title: "Don't create ._ files", note: "macOS writes these AppleDouble sidecars on drives that lack extended attributes.") {
+                    InlineRow(title: "Don't create ._ files", note: "macOS writes these AppleDouble sidecars on drives that lack extended attributes.", info: Explain.text["noappledouble"]) {
                         Toggle("", isOn: Binding(get: { sm.s.hasFuse("noappledouble") }, set: { sm.s.setFuse("noappledouble", $0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Show as a local drive", note: "Finder lists it under Locations and indexes it like an internal disk.") {
+                    InlineRow(title: "Show as a local drive", note: "Finder lists it under Locations and indexes it like an internal disk.", info: Explain.text["local"]) {
                         Toggle("", isOn: Binding(get: { sm.s.hasFuse("local") }, set: { sm.s.setFuse("local", $0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Name in Finder", note: "Empty uses the volume name.") {
+                    InlineRow(title: "Name in Finder", note: "Empty uses the volume name.", info: Explain.text["volname"]) {
                         TextField("JuiceFS", text: $sm.s.volname).textFieldStyle(.roundedBorder).frame(width: 200)
                     }
                 }
@@ -355,7 +359,7 @@ struct AdvancedPage: View {
             SettingsGroup(title: "Monitoring") { FlagCard(keys: ["metrics", "no-usage-report"], sm: sm) }
             SettingsGroup(title: "Other flags") {
                 Card {
-                    InlineRow(title: "Extra command-line flags", note: "Passed to juicefs mount as typed, separated by spaces.") {
+                    InlineRow(title: "Extra command-line flags", note: "Passed to juicefs mount as typed, separated by spaces.", info: Explain.text["extra"]) {
                         TextField("--flag value", text: Binding(get: { sm.s.extra.joined(separator: " ") },
                                                                 set: { sm.s.extra = $0.split(separator: " ").map(String.init) }))
                             .textFieldStyle(.roundedBorder).frame(width: 260)
@@ -364,11 +368,11 @@ struct AdvancedPage: View {
             }
             SettingsGroup(title: "Files") {
                 Card {
-                    InlineRow(title: "Logs and metadata") {
+                    InlineRow(title: "Logs and metadata", info: Explain.text["logs"]) {
                         Button("Open ~/.juicefs") { NSWorkspace.shared.open(URL(fileURLWithPath: metaDir)) }
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Launch agent") {
+                    InlineRow(title: "Launch agent", info: Explain.text["agent"]) {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agentPlist)]) }
                             .disabled(!sm.s.exists)
                     }

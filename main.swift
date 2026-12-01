@@ -73,7 +73,7 @@ enum Preview {
         let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
                     "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
             .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
-        let rows = VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, open: {}, reveal: {}) } }.padding(8)
+        let rows = VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, selected: $0.id == 1, open: {}, reveal: {}) } }.padding(8)
         write(rows, to: prefix + "-search.png", width: 280, dark: false)
         write(rows, to: prefix + "-search-dark.png", width: 280, dark: true)
     }

@@ -24,6 +24,20 @@ struct FileRow: View {
 final class PanelUI: ObservableObject {
     @Published var searching = false
     @Published var query = ""
+    /// The panel's window, so the key monitor ignores keys typed in other windows.
+    weak var window: NSWindow?
+    var keyMonitor: Any?
+}
+
+/// Reports the window a view lives in.
+struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow?) -> Void
+    final class V: NSView {
+        var found: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); found?(window) }
+    }
+    func makeNSView(context: Context) -> V { let v = V(); v.found = found; return v }
+    func updateNSView(_ v: V, context: Context) { v.found = found }
 }
 
 struct Panel: View {
@@ -52,13 +66,15 @@ struct Panel: View {
                 VStack(spacing: 0) {
                     TextField("Search all files", text: $ui.query)
                         .textFieldStyle(.roundedBorder).controlSize(.small)
-                        .onSubmit { if let h = finder.hits.first { finder.open(h) } }
+                        .onSubmit { if let h = finder.selectedHit { finder.open(h) } }
                         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
-                    Text(searchStatus)
-                        .font(.system(size: 10)).foregroundStyle(.tertiary)
-                        .contentTransition(.numericText())
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 18).padding(.bottom, 6)
+                    HStack {
+                        Text(searchStatus).contentTransition(.numericText())
+                        Spacer(minLength: 6)
+                        if hasQuery && !finder.hits.isEmpty { Text("↩ open  ⌘↩ show") }
+                    }
+                    .font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                    .padding(.horizontal, 18).padding(.bottom, 6)
                     Divider().opacity(0.3)
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -84,8 +100,38 @@ struct Panel: View {
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
         .animation(Motion.smooth, value: hasQuery)
+        .background(WindowReader { [ui] w in ui.window = w })
         .onChange(of: ui.query) { _, q in finder.search(q) }
-        .onChange(of: ui.searching) { _, on in if on { finder.refresh(force: finder.indexed == 0) } }
+        .onChange(of: ui.searching) { _, on in
+            if on { finder.refresh(force: finder.indexed == 0); watchKeys() } else { stopKeys() }
+        }
+        .onAppear { if ui.searching { watchKeys() } }
+        .onDisappear { stopKeys() }
+    }
+
+    /// ↑ and ↓ move the selection, ↩ opens it, ⌘↩ shows it in Finder.
+    private func watchKeys() {
+        guard ui.keyMonitor == nil else { return }
+        ui.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [ui, finder] e in
+            guard ui.searching, e.window != nil, e.window === ui.window else { return e }
+            let code = e.keyCode, command = e.modifierFlags.contains(.command)
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                switch code {
+                case 125: finder.move(1); return true                 // down
+                case 126: finder.move(-1); return true                // up
+                case 36, 76:                                          // return, enter
+                    guard let h = finder.selectedHit else { return false }
+                    if command { finder.reveal(h) } else { finder.open(h) }
+                    return true
+                default: return false
+                }
+            }
+            return handled ? nil : e
+        }
+    }
+
+    private func stopKeys() {
+        if let k = ui.keyMonitor { NSEvent.removeMonitor(k); ui.keyMonitor = nil }
     }
 
     private var searchStatus: String {
@@ -102,13 +148,20 @@ struct Panel: View {
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 18)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(finder.hits) { h in
-                            SearchRow(hit: h, open: { finder.open(h) }, reveal: { finder.reveal(h) })
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(finder.hits.enumerated()), id: \.element.id) { i, h in
+                                SearchRow(hit: h, selected: i == finder.selected,
+                                          open: { finder.open(h) }, reveal: { finder.reveal(h) })
+                                    .id(h.id)
+                            }
                         }
+                        .padding(.horizontal, 8).padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .onChange(of: finder.selected) { _, i in
+                        if finder.hits.indices.contains(i) { proxy.scrollTo(finder.hits[i].id) }
+                    }
                 }
                 .frame(height: min(CGFloat(finder.hits.count) * 40 + 12, 340))
             }
@@ -249,6 +302,7 @@ private struct FolderButtonBody: View {
 /// One search result: name with its folder underneath. Click opens; the arrow reveals it in Finder.
 struct SearchRow: View {
     let hit: SearchHit
+    var selected = false
     let open: () -> Void
     let reveal: () -> Void
     @StateObject private var h = HoverBox()
@@ -281,12 +335,13 @@ struct SearchRow: View {
                     Image(systemName: "arrow.up.forward.app").font(.system(size: 11))
                 }
                 .buttonStyle(IconButtonStyle(size: 22))
-                .help("Show in Finder")
-                .opacity(h.on ? 1 : 0)
+                .help("Show in Finder (⌘↩)")
+                .opacity(h.on || selected ? 1 : 0)
             }
             .frame(height: 34)
         }
         .buttonStyle(RowButtonStyle(radius: 6, inset: 6))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(selected ? 0.16 : 0)))
         .onHover { v in withAnimation(Motion.hover) { h.on = v } }
         .contextMenu {
             Button("Open", action: open)

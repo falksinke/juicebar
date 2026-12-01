@@ -57,7 +57,7 @@ struct PanelTint: View {
 
 /// Slightly rounder corners for the menu bar window than the system's default.
 enum PanelShape {
-    static let radius: CGFloat = 16
+    static let radius: CGFloat = 20
 
     @MainActor static func round(_ window: NSWindow?) {
         guard let window, let frame = window.contentView?.superview else { return }

@@ -72,7 +72,7 @@ enum Flags {
                 kind: .toggle, def: "false"),
         FlagDef(key: "upload-delay", title: "Delay uploads",
                 note: "Wait before uploading, so files that are rewritten or deleted quickly never upload.",
-                kind: .choice(dur([("0s", "No delay"), ("1m", "1 minute"), ("10m", "10 minutes"), ("1h", "1 hour")]), segmented: false),
+                kind: .choice(dur([("0s", "No delay"), ("30s", "30 seconds"), ("1m", "1 minute"), ("10m", "10 minutes"), ("1h", "1 hour")]), segmented: false),
                 def: "0s"),
         FlagDef(key: "upload-hours", title: "Upload delayed blocks only between",
                 note: "Hours as start-end, for example 1-6 for night uploads. Empty means any time.",

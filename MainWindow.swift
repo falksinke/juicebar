@@ -6,7 +6,7 @@ final class WindowUI: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
         case overview = "Overview", uploads = "Uploads", volume = "Volume"
         case cache = "Cache", network = "Network", metadata = "Metadata"
-        case general = "General", advanced = "Advanced", about = "About"
+        case general = "General", developer = "Developer", advanced = "Advanced", about = "About"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -17,6 +17,7 @@ final class WindowUI: ObservableObject {
             case .cache: return "internaldrive"
             case .network: return "network"
             case .general: return "gearshape"
+            case .developer: return "chevron.left.forwardslash.chevron.right"
             case .advanced: return "wrench.and.screwdriver"
             case .about: return "info.circle"
             }
@@ -30,6 +31,7 @@ final class WindowUI: ObservableObject {
             case .cache: return "cache size disk free buffer prefetch read location eviction expire checksum"
             case .network: return "parallel uploads downloads limit bandwidth writeback background mbps delay hours timeout retries"
             case .general: return "appearance light dark mode theme mount unmount login startup keepalive status"
+            case .developer: return "git fsmonitor code repos agents dev upload delay name cache attribute entry trash recommended"
             case .advanced: return "logs launch agent flags appledouble finder local xattr metrics command"
             case .about: return "version juicefs"
             }
@@ -41,7 +43,7 @@ final class WindowUI: ObservableObject {
     static let sections: [(String, [Page])] = [
         ("JuiceFS", [.overview, .uploads, .volume]),
         ("Storage", [.cache, .network, .metadata]),
-        ("System", [.general, .advanced, .about]),
+        ("System", [.general, .developer, .advanced, .about]),
     ]
 }
 
@@ -357,6 +359,7 @@ struct PageContent: View {
         case .network: NetworkPage(m: m, sm: sm)
         case .metadata: MetadataPage(m: m, sm: sm)
         case .general: GeneralPage(m: m, sm: sm)
+        case .developer: DeveloperPage(m: m, sm: sm)
         case .advanced: AdvancedPage(m: m, sm: sm)
         case .about: AboutPage(m: m)
         }

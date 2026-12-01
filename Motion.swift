@@ -1,0 +1,205 @@
+import SwiftUI
+import AppKit
+
+/// Shared timing. Everything returns nil when the user has Reduce Motion on.
+@MainActor
+enum Motion {
+    static var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static func anim(_ a: Animation) -> Animation? { reduce ? nil : a }
+    static var hover: Animation? { .easeOut(duration: 0.15) }             // colour fades are fine with Reduce Motion
+    static var press: Animation? { anim(.spring(response: 0.22, dampingFraction: 0.65)) }
+    static var smooth: Animation? { anim(.spring(response: 0.42, dampingFraction: 0.86)) }
+    static var quick: Animation? { anim(.easeOut(duration: 0.25)) }
+    static var fill: Animation? { anim(.spring(response: 0.7, dampingFraction: 0.9)) }
+
+    /// New rows slide down from the top; leaving rows just fade.
+    static var rowTransition: AnyTransition {
+        .asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity)
+    }
+}
+
+final class HoverBox: ObservableObject { @Published var on = false }
+
+// MARK: - Hover surfaces
+
+/// Soft rounded highlight behind content on hover. `inset` lets the highlight bleed past the content's edges.
+struct HoverHighlight: ViewModifier {
+    var radius: CGFloat = 8
+    var inset: CGFloat = 0
+    @StateObject private var h = HoverBox()
+    func body(content: Content) -> some View {
+        content
+            .padding(inset)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.primary.opacity(h.on ? 0.06 : 0)))
+            .padding(-inset)
+            .contentShape(Rectangle())
+            .onHover { v in withAnimation(Motion.hover) { h.on = v } }
+    }
+}
+
+/// Tiles lift a little and sharpen their border on hover.
+struct HoverLift: ViewModifier {
+    var radius: CGFloat = 12
+    @StateObject private var h = HoverBox()
+    func body(content: Content) -> some View {
+        content
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Color.primary.opacity(h.on ? 0.14 : 0)))
+            .shadow(color: .black.opacity(h.on ? 0.10 : 0), radius: h.on ? 8 : 0, y: h.on ? 3 : 0)
+            .scaleEffect(h.on && !Motion.reduce ? 1.015 : 1)
+            .onHover { v in withAnimation(Motion.anim(.spring(response: 0.3, dampingFraction: 0.75)) ?? Motion.hover) { h.on = v } }
+    }
+}
+
+extension View {
+    func hoverHighlight(radius: CGFloat = 8, inset: CGFloat = 0) -> some View {
+        modifier(HoverHighlight(radius: radius, inset: inset))
+    }
+    func hoverLift(radius: CGFloat = 12) -> some View { modifier(HoverLift(radius: radius)) }
+}
+
+// MARK: - Button styles
+
+/// Round icon button: circle appears on hover, squishes on press.
+struct IconButtonStyle: ButtonStyle {
+    var size: CGFloat = 24
+    func makeBody(configuration: Configuration) -> some View { IconButtonBody(configuration: configuration, size: size) }
+}
+
+private struct IconButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let size: CGFloat
+    @StateObject private var h = HoverBox()
+    var body: some View {
+        configuration.label
+            .foregroundStyle(h.on ? .primary : .secondary)
+            .frame(width: size, height: size)
+            .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.15 : h.on ? 0.08 : 0)))
+            .scaleEffect(configuration.isPressed && !Motion.reduce ? 0.86 : 1)
+            .contentShape(Circle())
+            .onHover { v in withAnimation(Motion.hover) { h.on = v } }
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// Full-width clickable row or card: soft highlight on hover, slight press-in.
+struct RowButtonStyle: ButtonStyle {
+    var radius: CGFloat = 8
+    var inset: CGFloat = 6
+    func makeBody(configuration: Configuration) -> some View { RowButtonBody(configuration: configuration, radius: radius, inset: inset) }
+}
+
+private struct RowButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let radius: CGFloat
+    let inset: CGFloat
+    @StateObject private var h = HoverBox()
+    var body: some View {
+        configuration.label
+            .padding(inset)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.primary.opacity(configuration.isPressed ? 0.11 : h.on ? 0.06 : 0)))
+            .padding(-inset)
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed && !Motion.reduce ? 0.985 : 1)
+            .onHover { v in withAnimation(Motion.hover) { h.on = v } }
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// Quiet text link: secondary, brightens on hover, dims on press.
+struct TextLinkStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { TextLinkBody(configuration: configuration) }
+}
+
+private struct TextLinkBody: View {
+    let configuration: ButtonStyle.Configuration
+    @StateObject private var h = HoverBox()
+    var body: some View {
+        configuration.label
+            .foregroundStyle(h.on ? .primary : .secondary)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(Rectangle())
+            .onHover { v in withAnimation(Motion.hover) { h.on = v } }
+    }
+}
+
+// MARK: - Milkshake
+
+final class Shaker: ObservableObject { @Published var count = 0 }
+
+/// The milkshake glyph. It pops when the status changes, and shakes when clicked.
+struct Milkshake: View {
+    let state: Monitor.State
+    var size: CGFloat = 20
+    var tint: Color? = nil
+    @StateObject private var s = Shaker()
+    var body: some View {
+        Image(nsImage: milkshakeImage(state, size: size)).renderingMode(.template)
+            .foregroundStyle(tint ?? .primary)
+            .keyframeAnimator(initialValue: 0.0, trigger: s.count) { c, a in
+                c.rotationEffect(.degrees(a), anchor: .bottom)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(-14, duration: 0.08)
+                    CubicKeyframe(11, duration: 0.10)
+                    CubicKeyframe(-7, duration: 0.10)
+                    CubicKeyframe(4, duration: 0.10)
+                    CubicKeyframe(0, duration: 0.14)
+                }
+            }
+            .keyframeAnimator(initialValue: 1.0, trigger: Motion.reduce ? Monitor.State.idle : state) { c, v in
+                c.scaleEffect(v)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    SpringKeyframe(1.22, duration: 0.14)
+                    SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if !Motion.reduce { s.count += 1 } }
+    }
+}
+
+// MARK: - Progress
+
+/// Upload-volume bar. Fills with a spring; while active a soft sheen sweeps across the filled part.
+struct VolumeBar: View {
+    let value: Double
+    var active: Bool = true
+    var body: some View {
+        GeometryReader { g in
+            let w = max(4, g.size.width * min(max(value, 0), 1))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.10))
+                Capsule().fill(Color.primary.opacity(0.55))
+                    .overlay { if active && !Motion.reduce { Sheen() } }
+                    .clipShape(Capsule())
+                    .frame(width: w)
+            }
+        }
+        .frame(height: 4)
+        .animation(Motion.fill, value: value)
+    }
+}
+
+private struct Sheen: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+            GeometryReader { g in
+                // 1.4s sweep, then a 1s rest
+                let cycle = 2.4, sweep = 1.4
+                let t = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+                let p = min(t / sweep, 1)
+                let eased = p < 1 ? 1 - pow(1 - p, 3) : 1
+                let band = max(28, g.size.width * 0.4)
+                LinearGradient(colors: [.clear, Color(nsColor: .windowBackgroundColor).opacity(0.55), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: band)
+                    .offset(x: -band + (g.size.width + band) * eased)
+                    .opacity(p < 1 ? 1 : 0)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}

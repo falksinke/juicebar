@@ -1,0 +1,160 @@
+import SwiftUI
+import AppKit
+
+// MARK: - Headless helpers (previews and checks)
+
+@MainActor
+enum Preview {
+    static func sampleMonitor(state: Monitor.State = .uploading) -> Monitor {
+        let mon = Monitor(live: false)
+        var snap = Snapshot()
+        snap.reachable = state != .notMounted
+        snap.putBytes = 251_658_240; snap.getBytes = 18_400_000
+        snap.cacheBytes = 1_400_000_000; snap.usedSpace = 305_000_000; snap.uptime = 4300
+        snap.version = "1.4.2"
+        if state == .uploading || state == .error {
+            snap.stagingBytes = 90_000_000; snap.stagingBlocks = 22; snap.uploading = 6
+        }
+        if state == .error { snap.errors = 3 } else { snap.errors = 1 }
+        mon.snap = snap
+        mon.upRate = state == .uploading ? 3_400_000 : 0
+        mon.batchDone = 60_000_000; mon.batchTotal = state == .idle ? 0 : 150_000_000
+        mon.writeback = true
+        let now = Date()
+        let names: [(String, String, Double, Int64)] = [
+            ("ms102-239-prompt-2.png", "/azure-academy/Anki/media", -2, 184_220),
+            ("source-c.jsonl", "/azure-academy/work/coverage-gap-nl", -5, 2_410_000),
+            ("missing-items-report.md", "/azure-academy", -40, 18_300),
+            ("gap-fill-card-proposal.md", "/azure-academy", -300, 9_800),
+            ("_test.bin", "", -900, 104_857_600),
+        ]
+        mon.files = names.map { n in
+            FileEntry(id: mountPath + n.1 + "/" + n.0, name: n.0, modified: now.addingTimeInterval(n.2), size: n.3)
+        }
+        var hist: [RatePoint] = []
+        for n in 0..<60 {
+            let t: Date = now.addingTimeInterval(Double(n - 60) * 2.0)
+            let up: Double = abs(sin(Double(n) / 6.0)) * 4_000_000.0
+            let down: Double = (n % 17 == 0) ? 900_000.0 : 0.0
+            hist.append(RatePoint(t: t, up: up, down: down))
+        }
+        mon.history = hist
+        return mon
+    }
+
+    static func write<V: View>(_ v: V, to path: String, width: CGFloat, dark: Bool) {
+        let content = v.frame(width: width)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        let r = ImageRenderer(content: content)
+        r.scale = 2
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+        appearance.performAsCurrentDrawingAppearance {
+            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: path))
+            }
+        }
+    }
+
+    static func renderUI(prefix: String) {
+        let up = sampleMonitor(state: .uploading)
+        let sm = SettingsModel()
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 280, dark: false)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 280, dark: true)
+        write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
+        write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
+        write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)
+        write(CachePage(m: up, sm: sm).padding(28), to: prefix + "-cache.png", width: 720, dark: false)
+        write(GeneralPage(m: up).padding(28), to: prefix + "-general.png", width: 720, dark: false)
+    }
+
+    static func renderIcons(path: String) {
+        let states: [(Monitor.State, String?)] = [(.idle, nil), (.uploading, "42%"), (.downloading, "↓"), (.error, "!"), (.notMounted, "Off")]
+        let scale: CGFloat = 6
+        let images = states.map { menuBarImage($0.0, text: $0.1) }
+        let cellW = (images.map { $0.size.width }.max() ?? 18) + 8
+        let w = Int(cellW * scale) * states.count, h = Int(26 * scale) * 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        // top row: light menu bar, bottom row: dark menu bar
+        NSColor(white: 0.92, alpha: 1).setFill(); NSRect(x: 0, y: CGFloat(h) / 2, width: CGFloat(w), height: CGFloat(h) / 2).fill()
+        NSColor(white: 0.16, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h) / 2).fill()
+        for (n, img) in images.enumerated() {
+            for row in 0..<2 {
+                let tint: NSColor = row == 0 ? .black : .white
+                let tinted = NSImage(size: img.size, flipped: false) { r in
+                    img.draw(in: r)
+                    tint.set()
+                    r.fill(using: .sourceAtop)
+                    return true
+                }
+                let x = CGFloat(n) * cellW * scale + 4 * scale
+                let y = (row == 0 ? CGFloat(h) / 2 : 0) + 4 * scale
+                tinted.draw(in: NSRect(x: x, y: y, width: img.size.width * scale, height: 18 * scale))
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+    }
+}
+
+nonisolated(unsafe) var _testWatcher: FileWatcher?
+
+// MARK: - App
+
+@main
+struct JuiceBarApp: App {
+    @StateObject private var monitor = Monitor()
+    @StateObject private var winUI = WindowUI()
+    @StateObject private var sm = SettingsModel()
+
+    init() {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--render-icons"), i + 1 < args.count {
+            MainActor.assumeIsolated { Preview.renderIcons(path: args[i + 1]) }
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--render-ui"), i + 1 < args.count {
+            MainActor.assumeIsolated { Preview.renderUI(prefix: args[i + 1]) }
+            exit(0)
+        }
+        // Prints parsed settings and the arguments that would be written (writes nothing).
+        if args.contains("--settings-dryrun") {
+            let s = MountSettings.load()
+            print("current:  \((MountSettings.readArgs() ?? []).joined(separator: " "))")
+            print("rebuilt:  \(s.arguments().joined(separator: " "))")
+            print("roundtrip identical: \(s.arguments() == (MountSettings.readArgs() ?? []))")
+            exit(0)
+        }
+        // Prints file events on the mount for 12s.
+        if args.contains("--watch-test") {
+            let w = FileWatcher()
+            w.onEvents = { evs in for e in evs { print(String(format: "event 0x%x %@", e.flags, e.path)); fflush(stdout) } }
+            w.start(path: mountPath)
+            _testWatcher = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(0) }
+        }
+        DispatchQueue.main.async { AppearanceModel.shared.apply() }
+    }
+
+    var body: some Scene {
+        MenuBarExtra {
+            Panel(m: monitor, winUI: winUI)
+        } label: {
+            Image(nsImage: menuBarImage(monitor.state, text: monitor.menuText))
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("JuiceBar", id: "main") {
+            MainWindow(m: monitor, winUI: winUI, sm: sm)
+        }
+        .defaultSize(width: 960, height: 680)
+    }
+}

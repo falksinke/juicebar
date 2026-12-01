@@ -77,6 +77,7 @@ struct DeveloperPage: View {
             }
 
             SettingsGroup(title: "Git") {
+                GitMaintenanceSection()
                 Card {
                     InlineRow(title: "Fast git on this drive",
                               note: gitFast.error ?? "git asks macOS what changed instead of checking every file. git status: 16.5 s → 1.2 s.",

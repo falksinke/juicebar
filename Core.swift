@@ -214,6 +214,7 @@ final class Monitor: ObservableObject {
     @Published var upRate = 0.0
     @Published var downRate = 0.0
     @Published var files: [FileEntry] = []
+    @Published var fileEvidence = FileBadgeEvidence(mount: mountPath)
     let history = RateHistory()
     let warnings = DriveWarnings()
     let s3Cost = S3CostModel()
@@ -234,7 +235,7 @@ final class Monitor: ObservableObject {
     private var last: (Snapshot, Date)?
     private var timer: Timer?
     private let watcher = FileWatcher()
-    private let badges: BadgeService?
+    private var badges: BadgeService?
     @Published var finderBadges: Bool {
         didSet {
             UserDefaults.standard.set(finderBadges, forKey: "finderBadges")
@@ -248,7 +249,15 @@ final class Monitor: ObservableObject {
 
     init(live: Bool = true) {
         finderBadges = UserDefaults.standard.bool(forKey: "finderBadges")
-        badges = live ? BadgeService() : nil
+        badges = nil
+        if live {
+            badges = BadgeService { [weak self] evidence in
+                Task { @MainActor in
+                    guard evidence.mount == mountPath else { return }
+                    self?.fileEvidence = evidence
+                }
+            }
+        }
         reloadSettings()
         guard live else { return }
         warnings.start()
@@ -290,6 +299,7 @@ final class Monitor: ObservableObject {
         if s.exists, s.mountPoint != mountPath {
             mountPath = s.mountPoint
             files = []
+            fileEvidence = FileBadgeEvidence(mount: mountPath)
             watcher.stop()
             if timer != nil { watchRecentFiles() }
         }
@@ -468,14 +478,7 @@ final class Monitor: ObservableObject {
         }
     }
 
-    func isRecent(_ f: FileEntry) -> Bool { Date().timeIntervalSince(f.modified) < 8 }
-
-    func fileState(_ f: FileEntry) -> String {
-        if (state == .uploading || state == .error) && isRecent(f) {
-            return writeback ? "Queued" : "Uploading"
-        }
-        return "Synced"
-    }
+    func fileState(_ f: FileEntry) -> String { fileEvidence.state(for: f) }
 
     // MARK: Actions
 

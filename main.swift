@@ -38,6 +38,10 @@ enum Preview {
         mon.files = names.map { n in
             FileEntry(id: mountPath + n.1 + "/" + n.0, name: n.0, modified: now.addingTimeInterval(n.2), size: n.3)
         }
+        mon.fileEvidence = FileBadgeEvidence(mount: mountPath, sampledAt: now, complete: true,
+            states: state == .uploading || state == .error
+                ? ["azure-academy/Anki/media/ms102-239-prompt-2.png": .uploading,
+                   "azure-academy/work/coverage-gap-nl/source-c.jsonl": .pending] : [:])
         for n in 0..<60 {
             let t: Date = now.addingTimeInterval(Double(n - 60) * 2.0)
             let up: Double = abs(sin(Double(n) / 6.0)) * 4_000_000.0
@@ -60,6 +64,7 @@ enum Preview {
     }
 
     static func renderUI(prefix: String, developerOnly: Bool) {
+        BadgeFixtures.render(prefix: prefix)
         let up = sampleMonitor(state: .uploading)
         var baseline = up.snap
         baseline.errors = 12

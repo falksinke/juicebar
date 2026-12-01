@@ -268,6 +268,7 @@ struct Panel: View {
     private var fileList: some View {
         let items = Array(shown.prefix(3))
         return VStack(alignment: .leading, spacing: 2) {
+            // Path identity survives evidence updates, so inserting SyncedCheck runs its pop.
             ForEach(items) { f in
                 Button { open(.uploads) } label: { FileRow(name: f.name, state: m.fileState(f)) }
                     .buttonStyle(RowButtonStyle(radius: 6, inset: 5))

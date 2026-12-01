@@ -45,12 +45,36 @@ struct BadgeActivity {
     }
 }
 
+/// Shared in-memory evidence. Absence means synced only after a complete, fresh queue read.
+struct FileBadgeEvidence: Equatable, Sendable {
+    var mount: String
+    var sampledAt: Date? = nil
+    var complete = false
+    var states: [String: BadgeState] = [:]
+
+    func state(for file: FileEntry, now: Date = Date()) -> String {
+        guard let sampledAt, sampledAt >= file.modified,
+              now.timeIntervalSince(sampledAt) >= 0, now.timeIntervalSince(sampledAt) <= 15,
+              file.id.hasPrefix(mount + "/") else { return "Checking" }
+        let path = String(file.id.dropFirst(mount.count + 1))
+        switch states[path] {
+        case .pending: return "Queued"
+        case .uploading: return "Uploading"
+        case .synced: return complete ? "Synced" : "Checking"
+        case nil: return complete ? "Synced" : "Checking"
+        }
+    }
+}
+
 /// SQLite, staging enumeration and publication all run on the same utility queue.
 final class BadgeService: @unchecked Sendable {
     private let queue = DispatchQueue(label: "juicebar.finder-status", qos: .utility)
     private let staging = FileWatcher()
     private var settings: MountSettings?
-    private var enabled = false
+    private var enabled = false // Finder publication only; in-app evidence is always collected.
+    private let observe: @Sendable (FileBadgeEvidence) -> Void
+    private var sampledAt: Date?
+    private var lastStagingScan = Date.distantPast
     private var reader: BadgeReader?
     private var activity = BadgeActivity()
     private var previous: BadgeSnapshot?
@@ -63,13 +87,17 @@ final class BadgeService: @unchecked Sendable {
     private var lastError: String?
     private var retry: DispatchWorkItem?
 
-    init() {
+    init(observe: @escaping @Sendable (FileBadgeEvidence) -> Void) {
+        self.observe = observe
         staging.onEvents = { [weak self] _ in self?.changed(stagingChanged: true) }
     }
 
     func configure(_ next: MountSettings, enabled: Bool) {
         queue.async { [self] in
-            guard settings != next || self.enabled != enabled else { return }
+            guard settings != next else {
+                if self.enabled != enabled { self.enabled = enabled; publish() }
+                return
+            }
             staging.stop()
             stagingWatching = false
             retry?.cancel()
@@ -82,15 +110,17 @@ final class BadgeService: @unchecked Sendable {
             stagingDirty = true
             available = false
             lastBlocks = nil
+            sampledAt = nil
+            lastStagingScan = .distantPast
             publish()
-            if enabled { schedule() }
+            schedule()
         }
     }
 
     func changed(paths: [String] = [], stagingChanged: Bool = false) {
         queue.async { [self] in
-            guard enabled, let mount = settings?.mountPoint else { return }
-            stagingDirty = stagingDirty || stagingChanged
+            guard let mount = settings?.mountPoint else { return }
+            stagingDirty = stagingDirty || stagingChanged || !paths.isEmpty
             let prefix = mount.hasSuffix("/") ? mount : mount + "/"
             for path in paths where path.hasPrefix(prefix) && recentPaths.count < 512 {
                 recentPaths.insert(String(path.dropFirst(prefix.count)))
@@ -101,7 +131,7 @@ final class BadgeService: @unchecked Sendable {
 
     func metrics(_ snapshot: Snapshot?) {
         queue.async { [self] in
-            guard enabled else { return }
+            guard settings != nil else { return }
             let changed = activity.updateMetrics(active: (snapshot?.uploading ?? 0) > 0, now: Date())
             if let blocks = snapshot?.stagingBlocks, blocks != lastBlocks {
                 lastBlocks = blocks
@@ -109,15 +139,17 @@ final class BadgeService: @unchecked Sendable {
                 schedule()
             }
             if changed || previous == nil { publish() }
+            // Refresh evidence even with Finder publishing off and recover missed staging events.
+            schedule()
         }
     }
 
     private func schedule() {
-        guard enabled, !scheduled else { return }
+        guard settings != nil, !scheduled else { return }
         scheduled = true
         queue.asyncAfter(deadline: .now() + 1) { [self] in
             scheduled = false
-            if enabled { refresh() }
+            refresh()
         }
     }
 
@@ -130,11 +162,15 @@ final class BadgeService: @unchecked Sendable {
                 stagingWatching = new.stagingRoots.isEmpty || staging.start(paths: new.stagingRoots)
             }
             guard let reader else { return }
-            let files = try reader.read(recentPaths: Array(recentPaths), stagingChanged: stagingDirty || !stagingWatching)
+            let now = Date()
+            let rescan = stagingDirty || !stagingWatching || now.timeIntervalSince(lastStagingScan) >= 10
+            let files = try reader.read(recentPaths: Array(recentPaths), stagingChanged: rescan)
+            if rescan { lastStagingScan = now }
             stagingDirty = false
             recentPaths.removeAll(keepingCapacity: true)
             activity.update(files, staged: reader.stagedKeys, now: Date())
             available = true
+            sampledAt = now
             lastError = nil
             if reader.unresolvedSliceCount > 0 { retryLater() }
         } catch {
@@ -163,10 +199,13 @@ final class BadgeService: @unchecked Sendable {
 
     private func publish() {
         guard let settings else { return }
+        let states = available ? activity.states(now: Date(), mountActivity: settings.get("subdir").isEmpty) : [:]
+        let complete = available && reader?.unresolvedSliceCount == 0
+        observe(FileBadgeEvidence(mount: settings.mountPoint, sampledAt: available ? sampledAt : nil,
+                                  complete: complete, states: states))
         let ready = enabled && available
-        let states = ready ? activity.states(now: Date(), mountActivity: settings.get("subdir").isEmpty) : [:]
         let current = BadgeSnapshot(mount: settings.mountPoint, enabled: ready,
-                                    complete: ready && reader?.unresolvedSliceCount == 0, states: states)
+                                    complete: ready && complete, states: ready ? states : [:])
         if let previous, previous.enabled == current.enabled, previous.complete == current.complete,
            previous.mount == current.mount, previous.states == current.states { return }
         do {

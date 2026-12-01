@@ -140,6 +140,9 @@ private final class MotionVisibilityBox: ObservableObject {
 }
 
 private struct MotionVisibility: NSViewRepresentable {
+    // ImageRenderer paints unsupported native views as placeholders. Omit only
+    // this probe in the existing headless UI-rendering mode; live geometry stays intact.
+    static let enabled = !CommandLine.arguments.contains("--render-ui")
     let visibility: MotionVisibilityBox
 
     func makeNSView(context: Context) -> MotionVisibilityView {
@@ -244,7 +247,11 @@ struct Milkshake: View {
         Group {
             if visibility.visible && !reduceMotion { animatedGlyph } else { glyph }
         }
-        .background(MotionVisibility(visibility: visibility).allowsHitTesting(false))
+        .background {
+            if MotionVisibility.enabled {
+                MotionVisibility(visibility: visibility).allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { if visibility.visible && !reduceMotion { s.count += 1 } }
     }
@@ -294,7 +301,11 @@ struct VolumeBar: View {
             }
         }
         .frame(height: 4)
-        .background(MotionVisibility(visibility: visibility).allowsHitTesting(false))
+        .background {
+            if MotionVisibility.enabled {
+                MotionVisibility(visibility: visibility).allowsHitTesting(false)
+            }
+        }
         .animation(visibility.visible && !reduceMotion ? Motion.fill : nil, value: value)
     }
 }

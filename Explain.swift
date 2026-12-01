@@ -3,6 +3,33 @@ import SwiftUI
 /// The longer explanation behind each setting's (i) button, keyed by `juicefs mount` flag
 /// or, for settings that aren't flags, by a short name.
 enum Explain {
+    static let cost: [String: String] = [
+        "month-to-date": "Estimated charges accrued this UTC month. Storage is prorated using the first inventory as a stand-in for earlier days of the month, up to the estimated creation date. Requests come from mount counters, where gaps can reduce the estimate.",
+        "projection": "Adds remaining storage at the current level. For unobserved elapsed time and the rest of the month, it assumes the mount keeps making requests at the pace measured over up to 30 days of uptime. With fewer than seven days of coverage, the estimate is provisional.",
+        "last-month": "The estimate from the previous UTC calendar month. The monthly table flags partial coverage.",
+        "breakdown": "Recorded storage and observed mount activity through the latest sample. Coverage measures how much mount uptime is represented by the request counters over the past 30 days.",
+        "storage": "Uncompressed slice bytes, less staged uploads and the portion attributed to trash. If compression is enabled, JuiceBar uses allocated filesystem space as a proxy. Rates are tiered and this row shows the first tier.",
+        "trash": "Exclusive trash slice bytes are assigned part of the data storage charge. Shared slices stay in data storage, so they are charged once. This can differ from the logical sizes of the files in the trash.",
+        "backup": "Estimated count times 8.5 MB per compressed dump at the S3 Standard rate. This uses the local database creation date as the volume-age proxy and the configured backup interval. The local backup marker sets the estimated schedule. The model assumes every scheduled dump stays in this bucket. JuiceFS can rotate old backups, and failed uploads or changing dump sizes affect actual usage.",
+        "write": "Charges per thousand observed PUT, COPY, POST and LIST requests. JuiceFS 1.4.2 reports chunk PUTs. Direct backup traffic, listings and SDK retries may go unmetered.",
+        "read": "Charges per thousand observed GET and HEAD requests. Cache hits on this Mac create no S3 request. JuiceFS 1.4.2 reports chunk GETs.",
+        "delete": "AWS charges nothing for DELETE requests in S3 Standard. JuiceBar still tracks the reported count.",
+        "transfer": "Bytes received by the mount from S3 are modelled as internet egress. The estimate uses the first 100 GB allowance before applying the public rate tiers. Failed or unmetered reads are missing.",
+        "inventory": "Estimated stored data includes trash and subtracts the current writeback queue when available. JuiceFS used space is the filesystem counter, which can differ from stored object bytes. Data objects are unique SQLite slice IDs split into JuiceFS blocks, including blobs pending cleanup. Staged blocks and objects outside local metadata can make the S3 count differ. Logical trash size excludes files with live hard links.",
+        "history": "One record per UTC day. When JuiceBar misses samples in the same mount session, counter deltas are spread across the interval. Storage is carried forward through missed samples. Counters discarded by a mount restart cannot be recovered.",
+        "daily-cost": "Estimated USD allocated to each UTC day, using the recorded rates. The current day is partial. Tracked egress uses the shared monthly allowance in date order.",
+        "daily-storage": "The latest estimate of stored data for each UTC day, including trash. Days without a fresh reading carry forward the previous size. Metadata backups are tracked separately.",
+        "monthly-table": "End GB uses the last available estimate of data and trash. Requests and outgoing GB sum the captured mount counters. Partial flags missing storage or request coverage during elapsed days.",
+        "csv": "Exports one row per UTC day with inventory, request counts, transfer, coverage, price dates, rates and the estimated cost in USD.",
+        "growth": "The change in stored bytes between the oldest and newest actual samples in the most recent 30 days. At least seven elapsed days are needed to forecast growth.",
+        "future": "Estimated monthly cost at the reported storage growth rate. The model keeps recent request and transfer rates steady and increases estimated backups at the configured interval.",
+        "assumptions": "The estimate uses the local metadata, JuiceFS metrics and public AWS list prices for this volume.",
+        "prices": "Rates for S3 Standard in Stockholm come from the Amazon S3 and AWS Data Transfer public price lists. JuiceBar caches the selected rates and checks at most weekly. Bundled rates are used until a public refresh succeeds.",
+        "allowance": "AWS pools the first 100 GB of monthly internet egress across eligible services and regions. JuiceBar assumes all 100 GB are available to myspace and has no access to account-wide usage.",
+        "no-allowance": "This estimate assumes the account has already used its shared transfer allowance elsewhere. The same usage is priced from the first outgoing GB.",
+        "exclusions": "The estimate excludes taxes, noncurrent object versions and delete markers, lifecycle transitions, other buckets and unmetered requests. It also excludes account-specific credits, discounts and any charges for storage classes other than S3 Standard.",
+    ]
+
     static let text: [String: String] = [
         "git-maintenance": "Finds standalone repositories in the read-only SQLite index. Git registers them in your global config, adjusts repository-local maintenance settings, and starts its shared macOS schedule once. Prefetch and repacking can use network, disk and S3 traffic. Start can replace custom Git scheduling jobs. Rescan includes new repos. Disabling removes registrations JuiceBar added, including deleted repos. Git keeps its shared scheduler and local tuning.",
         "local-folders": "Choose a project and stop its tools before moving a folder or creating a local link. Future writes through that link stay in Application Support on this Mac. JuiceBar retains the original contents and a recovery journal. node_modules is excluded because npm ci can remove its symlink. Python virtual environments contain absolute paths. Create those environments locally and select the interpreter there. Links copied from another project are never adopted.",
@@ -80,6 +107,7 @@ enum Explain {
 /// The (i) button next to a setting's title. Shows the explanation in a popover.
 struct InfoButton: View {
     let text: String
+    var title = "this setting"
     final class Box: ObservableObject { @Published var shown = false; @Published var hover = false }
     @StateObject private var b = Box()
     var body: some View {
@@ -89,8 +117,8 @@ struct InfoButton: View {
         }
         .buttonStyle(.plain)
         .onHover { b.hover = $0 }
-        .accessibilityLabel("About this setting")
-        .help("About this setting")
+        .accessibilityLabel("About \(title)")
+        .help("About \(title)")
         .popover(isPresented: $b.shown, arrowEdge: .bottom) {
             Text(text).font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)

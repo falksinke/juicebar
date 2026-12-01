@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.15.0"
+let appVersion = "0.16.0"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -77,6 +77,7 @@ struct Snapshot: Equatable, Sendable {
     var usedSpace = 0.0
     var uptime = 0.0
     var version = ""
+    var s3Meter: S3Meter?
 }
 
 func parseMetrics(_ text: String) -> Snapshot {
@@ -91,6 +92,24 @@ func parseMetrics(_ text: String) -> Snapshot {
         if s.version.isEmpty, let r = head.range(of: "juicefs_version=\"") {
             let rest = head[r.upperBound...]
             if let end = rest.firstIndex(of: "\"") { s.version = String(rest[..<end]) }
+        }
+        if value.isFinite, value >= 0, head.contains("vol_name=\"myspace\"") {
+            if s.s3Meter == nil { s.s3Meter = S3Meter() }
+            switch name {
+            case "juicefs_uptime": s.s3Meter?.uptime = value
+            case "juicefs_process_start_time_seconds": s.s3Meter?.processStart = value
+            case "juicefs_used_space": s.s3Meter?.usedBytes = value
+            case "juicefs_staging_block_bytes": s.s3Meter?.stagedBytes = value
+            case "juicefs_last_successful_backup" where value > 0:
+                s.s3Meter?.backupSuccess = Date(timeIntervalSince1970: value)
+            case "juicefs_object_request_durations_histogram_seconds_count":
+                for method in S3Usage.methods where head.contains("method=\"\(method)\"") {
+                    s.s3Meter?.usage.requests[method, default: 0] += value
+                }
+            case "juicefs_object_request_data_bytes" where head.contains("method=\"GET\""):
+                s.s3Meter?.usage.getBytes += value
+            default: break
+            }
         }
         switch name {
         case "juicefs_object_request_data_bytes":
@@ -263,6 +282,7 @@ final class Monitor: ObservableObject {
     @Published var files: [FileEntry] = []
     let history = RateHistory()
     let warnings = DriveWarnings()
+    let s3Cost = S3CostModel()
     let menuStatus = MenuBarStatus()
     @Published var busy = false
     @Published var batchDone = 0.0
@@ -384,6 +404,8 @@ final class Monitor: ObservableObject {
     private func apply(_ parsed: Snapshot?) {
         warnings.sample(parsed)
         badges?.metrics(parsed)
+        let now = Date()
+        s3Cost.observe(parsed?.s3Meter, at: now)
         defer { menuStatus.update(state, text: menuText) }
         guard let s = parsed else {
             // A busy mount can answer slowly. Keep the last state while the volume is still in the
@@ -398,7 +420,6 @@ final class Monitor: ObservableObject {
             last = nil
             return
         }
-        let now = Date()
         var putDelta = 0.0
         var upload = 0.0
         var download = 0.0

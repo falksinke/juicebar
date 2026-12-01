@@ -9,6 +9,7 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 - **Menu bar status.** Upload progress as a percentage of the bytes waiting to go to object storage, plus badges for downloading, errors and "not mounted".
 - **Panel.** Recently written files with their state (Queued, Uploading, Synced), an upload-volume bar and a pause/resume button for the mount.
 - **Window.** Overview tiles and a throughput chart, a full list of recent uploads, and settings in a sidebar layout.
+- **S3 cost estimates.** Cost tracks daily storage, requests and egress for myspace. It shows month-to-date and projected charges, storage-growth forecasts and a CSV export. Pricing comes from public AWS catalogs and history stays on this Mac.
 - **Full mount configuration.** Every useful `juicefs mount` option has a control: cache size, location, eviction and expiry; upload and download parallelism, limits, delays and timeouts; writeback; metadata backup interval and caching; subfolder and read-only mounts; Finder options such as hiding `._` files and a milkshake drive icon that follows the macOS accent colour (JuiceBar keeps a `.VolumeIcon.icns` in the root of the drive and redraws it when the accent changes). Every setting has an (i) button that explains what it does and which flag it sets. Unknown flags are kept, and an Advanced page shows the exact command. Changes are saved to the launch agent and applied by restarting the mount.
 - **Start-up and mounting.** Mount, unmount and restart buttons; open JuiceBar at login; mount at login; restart the mount automatically if it stops. With no launch agent yet, enter a metadata URL and mount point and choose Create & Mount.
 - **Search every file.** The panel's search box fuzzy-matches the names of all files on the volume (type `dag18beg` to find `dag-018-begrippen.json`), using [nucleo](https://github.com/helix-editor/nucleo), the matcher from the Helix editor. Click a result or press ↩ to open it; ⌘↩ or the arrow reveals it in Finder. ↑ and ↓ move through the results. `node_modules`, `.git` and similar folders are left out.
@@ -70,6 +71,7 @@ The binary also has a few headless modes for development:
 - `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.
 - `--search-test [query]` times loading the file index and a few searches.
+- `--s3-cost-test` prints the local inputs, rates and USD estimate without opening the app window or adding a history sample.
 - `--badge-status-test` samples the live metadata, staging queue and upload gauge, and prints path counts and examples without opening Finder or publishing a snapshot.
 - `--agent-instructions on|off` adds or removes the myspace passage in every installed coding agent's global instructions.
 - `--watch-test` prints file events on the mount for 12 seconds.

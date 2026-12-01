@@ -70,6 +70,7 @@ enum Preview {
             return
         }
         write(DeveloperPage(m: up, sm: sm, sample: true).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
+        write(S3CostPage(model: up.s3Cost).padding(28), to: prefix + "-cost.png", width: 720, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 300, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 300, dark: true)
         write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
@@ -137,6 +138,7 @@ struct JuiceBarApp: App {
 
     init() {
         let args = CommandLine.arguments
+        if args.contains("--s3-cost-test") { S3CostCheck.run() }
         if args.contains("--badge-status-test") {
             do { try checkBadgeStatus(); exit(0) }
             catch {

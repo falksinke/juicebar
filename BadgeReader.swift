@@ -14,8 +14,9 @@ final class BadgeReader {
     private let volumeID: String
     private let subdir: [String]
     private var owners: [UInt64: Set<Int64>] = [:]
-    private var retryAfter: [UInt64: Date] = [:]
     private var ownerRevision: [UInt64: [String]] = [:]
+    private var cachedBlocks: [Block]?
+    private var nextFullScanAfter: TimeInterval = 0
 
     private struct Block {
         let key: String
@@ -61,7 +62,7 @@ final class BadgeReader {
 
     /// Relative file paths only. Each set contains every currently staged object key for that file.
     /// Call on one serial queue. Access failures throw instead of publishing an empty/synced view.
-    func read(recentPaths: [String] = []) throws -> [String: Set<String>] {
+    func read(recentPaths: [String] = [], stagingChanged: Bool = true) throws -> [String: Set<String>] {
         // Always open the real database, even if the staging queue is empty.
         stagedKeys.removeAll(keepingCapacity: true)
         unresolvedSliceCount = 0
@@ -70,12 +71,18 @@ final class BadgeReader {
         let metadata = try BadgeMetadata(path: localDB)
         let format = try metadata.format()
         guard format.UUID == volumeID else { throw BadgeMetadata.Failure.invalid }
-        let blocks = try stagedBlocks()
+        // Metadata retries and recent-path hints do not imply staging changed. The service
+        // invalidates this cache on local staging events or a changed staging-block gauge.
+        let blocks: [Block]
+        if !stagingChanged, let cachedBlocks { blocks = cachedBlocks }
+        else {
+            blocks = try stagedBlocks()
+            cachedBlocks = blocks
+        }
         stagedKeys = Set(blocks.map(\.key))
         let bySlice = Dictionary(grouping: blocks, by: \.slice)
         let ids = Set(bySlice.keys)
         owners = owners.filter { ids.contains($0.key) }
-        retryAfter = retryAfter.filter { ids.contains($0.key) }
         ownerRevision = ownerRevision.filter { ids.contains($0.key) }
         guard !blocks.isEmpty else { return [:] }
 
@@ -99,24 +106,22 @@ final class BadgeReader {
         owners.removeAll(keepingCapacity: true)
         try metadata.chunks(inodes: candidates) { try collect($0, $1, limiting: ids) }
         let unresolved = ids.subtracting(owners.keys)
-        let now = Date()
         let shared = try metadata.sharedSlices(ids)
         // Hints may find only one reflink owner. Discover all owners for shared slices on a
         // cold read and after any metadata revision, even if an owner was already found.
         let changedShared = shared.filter { ownerRevision[$0] != revision }
-        let due = Set(unresolved.filter { retryAfter[$0, default: .distantPast] <= now }).union(changedShared)
-        if !due.isEmpty {
+        let due = unresolved.union(changedShared)
+        // One global limit also covers new IDs and continually changing shared slices.
+        // Indexed owner/path lookups above remain available during this cooldown.
+        if !due.isEmpty, ProcessInfo.processInfo.systemUptime >= nextFullScanAfter {
             try metadata.chunks(inodes: nil) { try collect($0, $1, limiting: due) }
-            // Staging can precede committed metadata. Retry these IDs without rescanning every
-            // second; targeted recent paths are still queried on every call, even in this window.
-            for id in due {
-                retryAfter[id] = now.addingTimeInterval(5)
-                ownerRevision[id] = revision
-            }
+            nextFullScanAfter = ProcessInfo.processInfo.systemUptime + 5
+            for id in due { ownerRevision[id] = revision }
         }
         let remaining = ids.subtracting(owners.keys)
-        retryAfter = retryAfter.filter { remaining.contains($0.key) }
-        unresolvedSliceCount = remaining.count
+        // A known shared owner is insufficient while discovery of other owners is deferred.
+        // Keep the published snapshot incomplete, and the service retry armed, until scanned.
+        unresolvedSliceCount = remaining.union(shared.filter { ownerRevision[$0] != revision }).count
 
         // Do not cache paths across reads: renames, moved ancestors and hard links must follow
         // the current SQLite snapshot. Trash or detached inodes never resolve to the mount root.

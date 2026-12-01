@@ -56,19 +56,22 @@ final class BadgeService: @unchecked Sendable {
     private var previous: BadgeSnapshot?
     private var scheduled = false
     private var recentPaths = Set<String>()
+    private var stagingDirty = true
+    private var stagingWatching = false
     private var available = false
     private var lastBlocks: Double?
     private var lastError: String?
     private var retry: DispatchWorkItem?
 
     init() {
-        staging.onEvents = { [weak self] _ in self?.changed() }
+        staging.onEvents = { [weak self] _ in self?.changed(stagingChanged: true) }
     }
 
     func configure(_ next: MountSettings, enabled: Bool) {
         queue.async { [self] in
             guard settings != next || self.enabled != enabled else { return }
             staging.stop()
+            stagingWatching = false
             retry?.cancel()
             retry = nil
             settings = next
@@ -76,6 +79,7 @@ final class BadgeService: @unchecked Sendable {
             reader = nil
             activity = BadgeActivity()
             recentPaths.removeAll()
+            stagingDirty = true
             available = false
             lastBlocks = nil
             publish()
@@ -83,9 +87,10 @@ final class BadgeService: @unchecked Sendable {
         }
     }
 
-    func changed(paths: [String] = []) {
+    func changed(paths: [String] = [], stagingChanged: Bool = false) {
         queue.async { [self] in
             guard enabled, let mount = settings?.mountPoint else { return }
+            stagingDirty = stagingDirty || stagingChanged
             let prefix = mount.hasSuffix("/") ? mount : mount + "/"
             for path in paths where path.hasPrefix(prefix) && recentPaths.count < 512 {
                 recentPaths.insert(String(path.dropFirst(prefix.count)))
@@ -100,6 +105,7 @@ final class BadgeService: @unchecked Sendable {
             let changed = activity.updateMetrics(active: (snapshot?.uploading ?? 0) > 0, now: Date())
             if let blocks = snapshot?.stagingBlocks, blocks != lastBlocks {
                 lastBlocks = blocks
+                stagingDirty = true
                 schedule()
             }
             if changed || previous == nil { publish() }
@@ -121,10 +127,11 @@ final class BadgeService: @unchecked Sendable {
             if reader == nil {
                 let new = try BadgeReader(settings: settings)
                 reader = new
-                if !new.stagingRoots.isEmpty { staging.start(paths: new.stagingRoots) }
+                stagingWatching = new.stagingRoots.isEmpty || staging.start(paths: new.stagingRoots)
             }
             guard let reader else { return }
-            let files = try reader.read(recentPaths: Array(recentPaths))
+            let files = try reader.read(recentPaths: Array(recentPaths), stagingChanged: stagingDirty || !stagingWatching)
+            stagingDirty = false
             recentPaths.removeAll(keepingCapacity: true)
             activity.update(files, staged: reader.stagedKeys, now: Date())
             available = true
@@ -137,6 +144,7 @@ final class BadgeService: @unchecked Sendable {
             lastError = message
             reader = nil
             staging.stop()
+            stagingWatching = false
             retryLater()
         }
         publish()

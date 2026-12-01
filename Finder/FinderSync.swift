@@ -12,6 +12,7 @@ final class FinderSync: FIFinderSync {
     private var monitoredMountPath: String?
     private var observedDirectories = Set<URL>()
     private var requestedURLs = Set<URL>()
+    private var appliedIdentifiers: [String: String] = [:]
     private var stamp: FileStamp?
     private var refreshTimer: Timer?
 
@@ -64,7 +65,7 @@ final class FinderSync: FIFinderSync {
                 || observedDirectories.contains(item.deletingLastPathComponent())
         }
         for item in requestedURLs.subtracting(retained) {
-            controller.setBadgeIdentifier("", for: item)
+            setBadge("", for: item)
         }
         requestedURLs = retained
     }
@@ -73,7 +74,7 @@ final class FinderSync: FIFinderSync {
         guard url.isFileURL else { return }
         let item = lexicalURL(url)
         guard relativePath(for: item) != nil else {
-            controller.setBadgeIdentifier("", for: item)
+            setBadge("", for: item)
             return
         }
         requestedURLs.insert(item)
@@ -88,7 +89,7 @@ final class FinderSync: FIFinderSync {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier == snapshot?.publisherPID else { return }
         snapshot = nil
-        for url in requestedURLs.union(observedDirectories) { controller.setBadgeIdentifier("", for: url) }
+        for url in requestedURLs.union(observedDirectories) { setBadge("", for: url) }
     }
 
     private func publisherIsRunning(_ value: BadgeSnapshot) -> Bool {
@@ -99,7 +100,7 @@ final class FinderSync: FIFinderSync {
     private func reload(force: Bool = false) {
         if let current = snapshot, !publisherIsRunning(current) {
             snapshot = nil
-            for url in requestedURLs.union(observedDirectories) { controller.setBadgeIdentifier("", for: url) }
+            for url in requestedURLs.union(observedDirectories) { setBadge("", for: url) }
         }
         guard let snapshotURL = BadgeSnapshot.fileURL,
               let attributes = try? FileManager.default.attributesOfItem(atPath: snapshotURL.path),
@@ -130,7 +131,7 @@ final class FinderSync: FIFinderSync {
             }
             snapshot = nil
             stamp = nil
-            for url in requestedURLs.union(observedDirectories) { controller.setBadgeIdentifier("", for: url) }
+            for url in requestedURLs.union(observedDirectories) { setBadge("", for: url) }
             return
         }
         let mountChanged = monitoredMountPath != mount.path
@@ -147,7 +148,7 @@ final class FinderSync: FIFinderSync {
 
     private func clear() {
         for url in requestedURLs.union(observedDirectories) {
-            controller.setBadgeIdentifier("", for: url)
+            setBadge("", for: url)
         }
         snapshot = nil
         monitoredMountPath = nil
@@ -186,11 +187,19 @@ final class FinderSync: FIFinderSync {
 
     private func applyBadge(to url: URL) {
         guard let path = relativePath(for: url), let snapshot else {
-            controller.setBadgeIdentifier("", for: url)
+            setBadge("", for: url)
             return
         }
         let state: BadgeState? = snapshot.states[path] ?? (snapshot.complete ? .synced : nil)
-        controller.setBadgeIdentifier(state?.rawValue ?? "", for: url)
+        setBadge(state?.rawValue ?? "", for: url)
+    }
+
+    private func setBadge(_ identifier: String, for url: URL) {
+        let path = lexicalPath(url.path)
+        guard (appliedIdentifiers[path] ?? "") != identifier else { return }
+        controller.setBadgeIdentifier(identifier, for: url)
+        if identifier.isEmpty { appliedIdentifiers.removeValue(forKey: path) }
+        else { appliedIdentifiers[path] = identifier }
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {

@@ -11,7 +11,12 @@ struct S3CostPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: "Cost", sub: "Estimated Amazon S3 charges for myspace · USD")
+            HStack(alignment: .top) {
+                PageHeader(title: "Cost", sub: "Estimated Amazon S3 charges for myspace · USD")
+                Spacer()
+                Button("Open Bucket in AWS") { S3Console.open(meta: MountSettings.load().metaURL) }
+                    .help("Open the S3 console in your browser at this volume's folder")
+            }
             if let report = model.report {
                 if let warning = report.warning { Banner(text: warning) }
                 summary(report)
@@ -40,7 +45,7 @@ struct S3CostPage: View {
     }
 
     private func heading(_ text: String, key: String) -> some View {
-        label(text, key: key).font(.system(size: 13, weight: .semibold))
+        label(text, key: key).font(.app(size: 13, weight: .semibold))
     }
 
     private func summary(_ report: S3CostReport) -> some View {
@@ -58,12 +63,12 @@ struct S3CostPage: View {
     private func breakdown(_ report: S3CostReport) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             heading("This month’s breakdown", key: "breakdown")
-            Text(report.coverage).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(report.coverage).font(.app(size: 11)).foregroundStyle(.secondary)
             Card {
                 ForEach(report.lines) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
-                            label(line.label, key: line.id).font(.system(size: 12, weight: .medium))
+                            label(line.label, key: line.id).font(.app(size: 12, weight: .medium))
                             Text(line.rate).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
@@ -72,7 +77,7 @@ struct S3CostPage: View {
                         Text(report.hasCurrentUsage ? S3CostReport.money(line.usd) : "—")
                             .monospacedDigit().frame(minWidth: 58, alignment: .trailing)
                     }
-                    .font(.system(size: 11))
+                    .font(.app(size: 11))
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     if line.id != "delete" { Divider().padding(.leading, 12) }
                 }
@@ -89,7 +94,7 @@ struct S3CostPage: View {
                         .foregroundStyle(.secondary)
                     info("inventory", "Current inventory")
                 }
-                .font(.system(size: 11))
+                .font(.app(size: 11))
             }
         }
     }
@@ -104,7 +109,7 @@ struct S3CostPage: View {
             }
             if report.days.isEmpty {
                 Text("Daily history will appear after the first sample.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.app(size: 12)).foregroundStyle(.secondary)
             } else {
                 Card {
                     VStack(alignment: .leading, spacing: 12) {
@@ -126,7 +131,7 @@ struct S3CostPage: View {
                         monthCell("Out GB", width: 52)
                         monthCell("Est. USD", width: 64)
                     }
-                    .foregroundStyle(.secondary).font(.system(size: 11, weight: .medium)).padding(10)
+                    .foregroundStyle(.secondary).font(.app(size: 11, weight: .medium)).padding(10)
                     ForEach(report.months) { month in
                         Divider().padding(.leading, 10)
                         monthRow(month, now: report.now)
@@ -139,9 +144,9 @@ struct S3CostPage: View {
     private func dailyChart(_ title: String, unit: String, key: String, color: Color, days: [S3CostDay],
                             value: @escaping (S3CostDay) -> Double) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            label(title, key: key).font(.system(size: 12, weight: .medium))
+            label(title, key: key).font(.app(size: 12, weight: .medium))
             if days.isEmpty {
-                Text("Waiting for a storage sample.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Waiting for a storage sample.").font(.app(size: 11)).foregroundStyle(.secondary)
             } else {
                 Chart(days) { day in
                     if days.count == 1 {
@@ -171,7 +176,7 @@ struct S3CostPage: View {
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(S3Calendar.stamp(month.id).prefix(7))
-                if partial { Text("Partial").font(.system(size: 10)).foregroundStyle(.secondary) }
+                if partial { Text("Partial").font(.app(size: 10)).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             monthCell(month.endStorage.map { S3CostReport.quantity($0.bytes / S3CostRates.gb, "").trimmingCharacters(in: .whitespaces) } ?? "—",
@@ -180,7 +185,7 @@ struct S3CostPage: View {
             monthCell(month.usageSeconds > 0 ? S3CostReport.quantity(month.usage.getBytes / S3CostRates.gb, "").trimmingCharacters(in: .whitespaces) : "—", width: 52)
             monthCell(S3CostReport.money(month.charge.total), width: 64)
         }
-        .font(.system(size: 11)).monospacedDigit().padding(10)
+        .font(.app(size: 11)).monospacedDigit().padding(10)
     }
 
     private func monthCell(_ text: String, width: CGFloat) -> some View {
@@ -192,10 +197,10 @@ struct S3CostPage: View {
             heading("Storage growth forecast", key: "growth")
             if let growth = report.growthGBPerDay {
                 Text("\(S3CostReport.quantity(growth, "GB/day")) over recent storage samples")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.app(size: 11)).foregroundStyle(.secondary)
             } else {
                 Text("Available after at least seven days of storage observations.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.app(size: 11)).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Tile(label: "In 3 months", value: report.threeMonths.map { S3CostReport.money($0.total) } ?? "—",
@@ -218,7 +223,7 @@ struct S3CostPage: View {
             label("Excludes taxes, old object versions, lifecycle fees, other buckets and unmetered activity.",
                   key: "exclusions")
         }
-        .font(.system(size: 11)).foregroundStyle(.secondary)
+        .font(.app(size: 11)).foregroundStyle(.secondary)
     }
 
     private func export(_ csv: String) {

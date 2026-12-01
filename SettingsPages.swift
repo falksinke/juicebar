@@ -6,7 +6,7 @@ import AppKit
 struct SectionLabel: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+        Text(text).font(.app(size: 12, weight: .medium)).foregroundStyle(.secondary)
             .padding(.leading, 2)
     }
 }
@@ -21,10 +21,10 @@ struct InlineRow<Control: View>: View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(title).font(.system(size: 13))
+                    Text(title).font(.app(size: 13))
                     if let info { InfoButton(text: info) }
                 }
-                if let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let note { Text(note).font(.app(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 12)
             control
@@ -57,7 +57,7 @@ struct FlagRow: View {
             InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                 HStack(spacing: 8) {
                     Text(v == 0 && zero != nil ? zero! : unit.isEmpty ? "\(v)" : "\(v) \(unit)")
-                        .font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit()
+                        .font(.app(size: 13)).foregroundStyle(.secondary).monospacedDigit()
                         .contentTransition(.numericText()).animation(Motion.quick, value: v)
                     Stepper("", value: int, in: range, step: step).labelsHidden()
                 }
@@ -88,7 +88,7 @@ struct FlagRow: View {
             InlineRow(title: d.title, note: d.note, info: Explain.text[d.key]) {
                 HStack(spacing: 8) {
                     Text(text.wrappedValue.isEmpty ? "Default" : (text.wrappedValue as NSString).abbreviatingWithTildeInPath)
-                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                        .font(.app(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                         .frame(maxWidth: 220, alignment: .trailing)
                     Button("Choose…") { if let p = chooseFolder(start: text.wrappedValue) { text.wrappedValue = p } }
                     if !text.wrappedValue.isEmpty {
@@ -139,13 +139,13 @@ struct ApplyBar: View {
         if sm.dirty || sm.error != nil {
             VStack(alignment: .leading, spacing: 6) {
                 if let e = sm.error {
-                    Text(e).font(.system(size: 12)).foregroundStyle(.red).transition(.opacity)
+                    Text(e).font(.app(size: 12)).foregroundStyle(.red).transition(.opacity)
                 }
                 HStack(spacing: 10) {
                     Text(sm.s.exists
                          ? "Applying restarts the mount after flushing pending uploads. Close files in the mount first."
                          : "Creates the launch agent and mounts the volume.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.app(size: 11)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Revert") { sm.reload() }.disabled(!sm.dirty)
                     Button(sm.s.exists ? "Apply & Restart Mount" : "Create & Mount") { sm.apply(m) }
@@ -222,7 +222,7 @@ struct VolumePage: View {
                     InlineRow(title: "Mount point", info: Explain.text["mount-point"]) {
                         HStack(spacing: 8) {
                             Text((sm.s.mountPoint as NSString).abbreviatingWithTildeInPath)
-                                .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                                .font(.app(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                             Button("Choose…") { if let p = chooseFolder(start: sm.s.mountPoint) { sm.s.mountPoint = p } }
                         }
                     }
@@ -238,20 +238,29 @@ struct VolumePage: View {
                 }
             }
             SettingsGroup(title: "Access") { FlagCard(keys: ["subdir", "read-only"], sm: sm) }
+            SettingsGroup(title: "Bucket") {
+                Card {
+                    InlineRow(title: "Open bucket in AWS", note: "Opens the S3 console in your browser at this volume's folder. You sign in to AWS there.",
+                              info: Explain.text["s3-console"]) {
+                        Button("Open in Browser") { S3Console.open(meta: sm.s.metaURL) }
+                            .disabled(S3Console.url(meta: sm.s.metaURL) == nil)
+                    }
+                }
+            }
             SettingsGroup(title: "Volume details") {
                 Card {
                     if info.loading && info.rows.isEmpty {
                         HStack { ProgressView().controlSize(.small); Text("Reading volume…").foregroundStyle(.secondary) }
-                            .font(.system(size: 13)).padding(16)
+                            .font(.app(size: 13)).padding(16)
                     } else if let e = info.error, info.rows.isEmpty {
-                        Text(e).font(.system(size: 12)).foregroundStyle(.secondary).padding(16)
+                        Text(e).font(.app(size: 12)).foregroundStyle(.secondary).padding(16)
                     } else {
                         ForEach(Array(info.rows.enumerated()), id: \.element.id) { i, r in
                             if i > 0 { Divider().padding(.leading, 16) }
                             HStack {
-                                Text(r.id).font(.system(size: 13))
+                                Text(r.id).font(.app(size: 13))
                                 Spacer()
-                                Text(r.value).font(.system(size: 12)).foregroundStyle(.secondary)
+                                Text(r.value).font(.app(size: 12)).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                             }
                             .padding(.horizontal, 16).padding(.vertical, 10)
@@ -400,7 +409,7 @@ struct AdvancedPage: View {
             SettingsGroup(title: sm.dirty ? "Mount command after applying" : "Mount command") {
                 Card {
                     Text(sm.s.arguments().joined(separator: " "))
-                        .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        .font(.app(size: 11, design: .monospaced)).textSelection(.enabled)
                         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     Divider()
                     HStack {

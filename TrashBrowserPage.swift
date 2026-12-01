@@ -153,12 +153,12 @@ struct TrashBrowserPage: View {
             }
             if let error = model.error { Banner(text: error) }
             if let notice = model.notice {
-                Text(notice).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(notice).font(.app(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
             }
             HStack {
                 if model.busy { ProgressView().controlSize(.small) }
                 Text(model.listing.map { "\($0.items.count) recent items\($0.limited ? " · more available" : "")" } ?? "JuiceFS trash")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.app(size: 12)).foregroundStyle(.secondary)
                 Spacer()
                 if model.sample {
                     Text("Filter trash").foregroundStyle(.secondary)
@@ -171,7 +171,7 @@ struct TrashBrowserPage: View {
             Card {
                 if shown.isEmpty {
                     Text(emptyMessage)
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .font(.app(size: 13)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 100).padding(16)
                 } else {
                     LazyVStack(spacing: 0) {
@@ -187,12 +187,12 @@ struct TrashBrowserPage: View {
             }
             if let listing = model.listing, listing.unsupported > 0 {
                 Text("\(listing.unsupported) entries with unsupported names or metadata could not be shown.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.app(size: 11)).foregroundStyle(.secondary)
             }
             Text("Deletion times are UTC hourly ranges. Parent paths reflect the current metadata; deleted or renamed parents may be unavailable or different. Folder sizes are not totals; deleted children may appear separately.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.app(size: 11)).foregroundStyle(.secondary)
             Text("JuiceFS or macFUSE may deny a safe move. Recover a Copy keeps the original in trash and recovers readable files and folders without following symbolic links. Extended attributes, resource forks, ownership and original timestamps are not copied. If a folder copy stops, its partial destination is kept.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.app(size: 11)).foregroundStyle(.secondary)
         }
         .onAppear { model.load() }
         .alert("Recover a copy instead?", isPresented: $model.showCopyPrompt) {
@@ -212,17 +212,17 @@ struct TrashBrowserPage: View {
     private func row(_ item: TrashBrowserItem) -> some View {
         HStack(spacing: 12) {
             Image(systemName: item.kind == 2 ? "folder" : item.kind == 3 ? "link" : "doc")
-                .font(.system(size: 20, weight: .light)).foregroundStyle(.secondary).frame(width: 24)
+                .font(.app(size: 20, weight: .light)).foregroundStyle(.secondary).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.name + (item.truncated ? "…" : "")).font(.system(size: 13, weight: .medium))
+                Text(item.name + (item.truncated ? "…" : "")).font(.app(size: 13, weight: .medium))
                     .lineLimit(1).truncationMode(.middle)
                 Text(item.originalPath.map { "/" + $0 } ?? "Original parent path unavailable")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    .font(.app(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 Text("\(item.sizeLabel) · deleted during \(item.hour)")
-                    .font(.system(size: 11)).foregroundStyle(.tertiary)
+                    .font(.app(size: 11)).foregroundStyle(.tertiary)
                 if item.truncated {
                     Text("JuiceFS truncated this name. Choose the recovery name yourself.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.app(size: 11)).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)

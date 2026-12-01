@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.17.0"
+let appVersion = "0.18.0"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -13,6 +13,7 @@ nonisolated(unsafe) var mountPath: String = {
 }()
 
 func bytes(_ v: Double) -> String {
+    if v < 1 { return "0 KB" }
     let f = ByteCountFormatter()
     f.countStyle = .file
     f.allowsNonnumericFormatting = false   // "0 KB", not "Zero KB"

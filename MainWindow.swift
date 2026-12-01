@@ -88,7 +88,7 @@ struct Banner: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint)
-            Text(text).font(.system(size: 13))
+            Text(text).font(.app(size: 13))
             Spacer()
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
@@ -105,13 +105,13 @@ struct Tile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
-                Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(label).font(.app(size: 11)).foregroundStyle(.secondary)
                 if let info { InfoButton(text: info, title: label) }
             }
-            Text(value).font(.system(size: 18, weight: .medium)).monospacedDigit()
+            Text(value).font(.app(size: 18, weight: .medium)).monospacedDigit()
                 .contentTransition(.numericText())
                 .animation(Motion.quick, value: value)
-            if let sub { Text(sub).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1) }
+            if let sub { Text(sub).font(.app(size: 11)).foregroundStyle(.tertiary).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -130,13 +130,13 @@ struct SettingRow<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                Text(title).font(.system(size: 13))
+                Text(title).font(.app(size: 13))
                 if let info { InfoButton(text: info) }
                 Spacer()
-                Text(value).font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit()
+                Text(value).font(.app(size: 13)).foregroundStyle(.secondary).monospacedDigit()
             }
             control
-            if let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary) }
+            if let note { Text(note).font(.app(size: 11)).foregroundStyle(.secondary) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
@@ -147,8 +147,8 @@ struct PageHeader: View {
     var sub: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 20, weight: .semibold))
-            if let sub { Text(sub).font(.system(size: 13)).foregroundStyle(.secondary) }
+            Text(title).font(.app(size: 20, weight: .semibold))
+            if let sub { Text(sub).font(.app(size: 13)).foregroundStyle(.secondary) }
         }
     }
 }
@@ -193,7 +193,7 @@ struct OverviewPage: View {
                 VStack(alignment: .leading, spacing: 6) {
                     VolumeBar(value: m.progress)
                     Text("\(bytes(m.batchDone)) of \(bytes(m.batchTotal)) uploaded · \(m.percent)%")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.app(size: 12)).foregroundStyle(.secondary)
                         .contentTransition(.numericText())
                         .animation(Motion.quick, value: m.percent)
                 }
@@ -208,7 +208,7 @@ struct OverviewPage: View {
                 Tile(label: "Errors", value: "\(Int(m.snap.errors))", sub: "request errors")
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Throughput").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text("Throughput").font(.app(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 Card {
                     ThroughputChart(history: m.history).padding(14)
                 }
@@ -242,19 +242,19 @@ struct UploadRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                Text(file.name).font(.app(size: 13)).lineLimit(1).truncationMode(.middle)
                 Text("\(bytes(Double(file.size))) · \(file.folder)")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    .font(.app(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             }
             Spacer(minLength: 16)
             VStack(alignment: .trailing, spacing: 2) {
                 HStack(spacing: 5) {
                     if state == "Synced" { SyncedCheck() }
-                    Text(state).font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text(state).font(.app(size: 13)).foregroundStyle(.secondary)
                         .contentTransition(.interpolate)
                 }
                 .animation(Motion.smooth, value: state)
-                Text(ago(file.modified)).font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text(ago(file.modified)).font(.app(size: 11)).foregroundStyle(.tertiary)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -291,7 +291,7 @@ struct UploadsPage: View {
         VStack(alignment: .leading, spacing: 14) {
             StatusBanner(m: m)
             HStack {
-                Text(summary).font(.system(size: 13)).foregroundStyle(.secondary)
+                Text(summary).font(.app(size: 13)).foregroundStyle(.secondary)
                 Spacer()
                 TextField("Filter", text: $filterBox.text).textFieldStyle(.roundedBorder).frame(width: 160)
             }
@@ -301,7 +301,7 @@ struct UploadsPage: View {
             Card {
                 if shown.isEmpty {
                     Text(m.files.isEmpty ? "No files written since JuiceBar started. New and changed files in ~/JuiceFS show up here." : "No matches.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .font(.app(size: 13)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 90)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -326,11 +326,11 @@ struct AboutPage: View {
     var body: some View {
         VStack(spacing: 10) {
             Milkshake(state: .idle, size: 64, tint: .secondary).help("Go on, shake it")
-            Text("JuiceBar").font(.system(size: 22, weight: .semibold))
+            Text("JuiceBar").font(.app(size: 22, weight: .semibold))
             Text("Version \(appVersion)").foregroundStyle(.secondary)
             Text("A tiny companion for JuiceFS").foregroundStyle(.secondary)
             if !m.snap.version.isEmpty {
-                Text("JuiceFS \(m.snap.version)").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("JuiceFS \(m.snap.version)").font(.app(size: 11)).foregroundStyle(.tertiary)
             }
         }
         .frame(maxWidth: .infinity).padding(.top, 60)
@@ -347,8 +347,8 @@ struct SidebarAccount: View {
                 Milkshake(state: .idle, size: 22, tint: .secondary)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("myspace").font(.system(size: 13, weight: .medium))
-                Text("Amazon S3 · eu-north-1").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("myspace").font(.app(size: 13, weight: .medium))
+                Text("Amazon S3 · eu-north-1").font(.app(size: 11)).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 6)
@@ -398,10 +398,10 @@ struct MainWindow: View {
                             ForEach(pages) { p in
                                 HStack(spacing: 12) {
                                     Image(systemName: p.icon)
-                                        .font(.system(size: 15, weight: .light))
+                                        .font(.app(size: 15, weight: .light))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 20)
-                                    Text(p.rawValue).font(.system(size: 13)).foregroundStyle(Palette.sidebarText)
+                                    Text(p.rawValue).font(.app(size: 13)).foregroundStyle(Palette.sidebarText)
                                 }
                                 .padding(.vertical, 5)
                                 .tag(p)
@@ -432,6 +432,7 @@ struct MainWindow: View {
             .toolbarBackground(Palette.contentBackground, for: .windowToolbar)
             .toolbarBackground(.visible, for: .windowToolbar)
         }
+        .font(.app(size: 13))
         .onAppear { sm.reload(); AppearanceModel.shared.apply() }
     }
 }

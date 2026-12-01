@@ -122,36 +122,36 @@ struct LocalFoldersSection: View {
                     if !model.project.isEmpty {
                         HStack {
                             if sample {
-                                Text(model.project).font(.system(size: 11))
+                                Text(model.project).font(.app(size: 11))
                             } else {
-                                Text(model.project).font(.system(size: 11)).textSelection(.enabled)
+                                Text(model.project).font(.app(size: 11)).textSelection(.enabled)
                             }
                             Spacer()
                             if model.busy { ProgressView().controlSize(.small) }
                             Button("Refresh") { model.refresh() }.disabled(model.busy)
                         }
                             Toggle("Builds, package managers and other tools using these folders are stopped", isOn: $model.stoppedTools)
-                                .font(.system(size: 11)).disabled(model.busy)
+                                .font(.app(size: 11)).disabled(model.busy)
                             ForEach(model.rows) { row in
                                 folderRow(row)
                             }
                             Text(".venv and venv are excluded: Python scripts use absolute interpreter paths. node_modules stays on the drive because npm ci can replace a symlink and pnpm uses store links. dist starts off.")
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                                .font(.app(size: 11)).foregroundStyle(.secondary)
                     }
                     ForEach(model.managedProjects) { project in
                         HStack {
                             Button(project.id) { model.chooseProject(project.id) }.disabled(model.busy)
                             Spacer()
-                            Text("\(project.count) \(project.count == 1 ? "folder" : "folders") · \(bytes(Double(project.size)))").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("\(project.count) \(project.count == 1 ? "folder" : "folders") · \(bytes(Double(project.size)))").font(.app(size: 11)).foregroundStyle(.secondary)
                         }
                     }
                     if let error = model.error {
-                        Text(error).font(.system(size: 11)).foregroundStyle(.red).textSelection(.enabled)
+                        Text(error).font(.app(size: 11)).foregroundStyle(.red).textSelection(.enabled)
                     }
                     if !model.journals.isEmpty {
                         Divider()
                         HStack {
-                            Text("Hidden .juicebar-recovery-* and .juicebar-restore-* folders stay in the project; git clean can delete them. Local copies and journals stay in Application Support.").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("Hidden .juicebar-recovery-* and .juicebar-restore-* folders stay in the project; git clean can delete them. Local copies and journals stay in Application Support.").font(.app(size: 11)).foregroundStyle(.secondary)
                             Spacer()
                             Button("Open Local Storage") {
                                 NSWorkspace.shared.open(URL(fileURLWithPath: LocalFoldersStore().root))
@@ -160,9 +160,9 @@ struct LocalFoldersSection: View {
                         ForEach(model.journals) { record in
                             HStack(alignment: .top) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(record.kind.rawValue + " · " + record.phase).font(.system(size: 11, weight: .medium))
+                                    Text(record.kind.rawValue + " · " + record.phase).font(.app(size: 11, weight: .medium))
                                     if let message = record.message {
-                                        Text(message).font(.system(size: 10)).foregroundStyle(.secondary).textSelection(.enabled)
+                                        Text(message).font(.app(size: 10)).foregroundStyle(.secondary).textSelection(.enabled)
                                     }
                                 }
                                 Spacer()
@@ -191,9 +191,9 @@ struct LocalFoldersSection: View {
             .toggleStyle(.checkbox).frame(width: 135, alignment: .leading)
             .disabled(model.busy || row.kind.exclusion != nil)
             InfoButton(text: row.kind.exclusion ?? Explain.text["local-folder-kind"]!)
-            Text(row.status).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(row.status).font(.app(size: 11)).foregroundStyle(.secondary)
             Spacer()
-            if let size = row.size { Text(bytes(Double(size))).font(.system(size: 11)).foregroundStyle(.secondary) }
+            if let size = row.size { Text(bytes(Double(size))).font(.app(size: 11)).foregroundStyle(.secondary) }
             Button(row.managed ? "Bring Back" : row.status == "Not created" ? "Create Local" : "Move Local") {
                 model.perform((row.kind, row.managed))
             }

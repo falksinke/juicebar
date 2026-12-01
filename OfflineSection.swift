@@ -16,7 +16,7 @@ struct OfflineSection: View {
                         Button("Add Folder…") { chooseProject() }.disabled(model.active != nil || model.confirmation != nil)
                     }
                     if let message = model.message {
-                        Text(message).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(message).font(.app(size: 11)).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 10)
                     }
                     ForEach(model.pins) { pin in

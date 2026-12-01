@@ -87,6 +87,7 @@ enum Explain {
         "noappledouble": "On file systems without full extended-attribute support, macOS stores resource forks and Finder info in hidden ._ files next to each file. This option stops macOS from creating them. FUSE option: noappledouble.",
         "local": "Marks the volume as a local disk. Finder then shows it under Locations, and Spotlight may index it, which reads every file and can download a lot from S3. FUSE option: local.",
         "agent-instructions": "Adds a short passage to the global instructions of your coding agents: what myspace is, why many tiny files are slow here, where to put temporary files (~/JuiceFS/.scratch/<project>), never to put secrets there, and not to download things a task doesn't need. JuiceBar keeps the text in one file and adds it to each tool between juicebar:begin and juicebar:end markers, so switching a tool off removes exactly that part. Each file is backed up once as <file>.bak-juicebar before the first change.",
+        "s3-console": "Opens https://s3.console.aws.amazon.com at your bucket and this volume's folder (myspace/). There you can see the objects JuiceFS stores, the metadata backups in meta/, and the bucket's settings such as versioning and lifecycle rules. The objects are JuiceFS blocks, not your files: names and folders live in the metadata, so browse your files through ~/JuiceFS. JuiceBar only reads the bucket name; you sign in to AWS in the browser.",
         "dev-preset": "Turns on fast git, sets the upload delay to 30 seconds so temporary and build files that disappear quickly never reach S3, raises the three name caches to 30 seconds (safe because only this Mac uses the volume, and it cuts the lookups git and editors make), and keeps deleted files for 1 day. The mount settings take effect after Apply & Restart Mount.",
         "trash-days": "Deleted files go to a hidden .trash folder in the volume and are removed for good after this many days. Dev work deletes many temporary files, so a short window keeps storage down. Off deletes immediately. This is a volume setting (juicefs config --trash-days) and applies at once, without restarting the mount.",
         "git-fsmonitor": "On a FUSE drive every file check is a round trip into JuiceFS, so git status on a repo with a few thousand files can take many seconds. This adds an includeIf to your global git config that, only for repos on this drive, turns on git's built-in file monitor (core.fsmonitor, allowed on non-local drives with fsmonitor.allowRemote) and the untracked-files cache. git then asks macOS what changed instead of checking every file: measured 16.5 s down to 1.2 s. Repos elsewhere are not affected. Each repo gets a small git fsmonitor--daemon process. The settings live in ~/.gitconfig-juicefs.",
@@ -112,7 +113,7 @@ struct InfoButton: View {
     @StateObject private var b = Box()
     var body: some View {
         Button { b.shown.toggle() } label: {
-            Image(systemName: "info.circle").font(.system(size: 11))
+            Image(systemName: "info.circle").font(.app(size: 11))
                 .foregroundStyle(b.hover || b.shown ? .secondary : .tertiary)
         }
         .buttonStyle(.plain)
@@ -120,7 +121,7 @@ struct InfoButton: View {
         .accessibilityLabel("About \(title)")
         .help("About \(title)")
         .popover(isPresented: $b.shown, arrowEdge: .bottom) {
-            Text(text).font(.system(size: 12))
+            Text(text).font(.app(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 280, alignment: .leading)
                 .padding(14)

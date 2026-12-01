@@ -14,7 +14,7 @@ struct FileRow: View {
             Text(state).foregroundStyle(state == "Synced" ? .secondary : .primary)
                 .contentTransition(.interpolate)
         }
-        .font(.system(size: 12))
+        .font(.app(size: 12))
         .animation(Motion.smooth, value: state)
     }
 }
@@ -25,7 +25,7 @@ struct SyncedCheck: View {
     final class Box: ObservableObject { @Published var popped = false; @Published var flash = false }
     @StateObject private var b = Box()
     var body: some View {
-        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+        Image(systemName: "checkmark").font(.app(size: 9, weight: .bold))
             .foregroundStyle(b.flash ? AnyShapeStyle(Color.green) : AnyShapeStyle(.tertiary))
             .scaleEffect(b.popped ? 1 : 0.1)
             .background(Circle().fill(Color.green.opacity(b.flash ? 0.22 : 0)).frame(width: 16, height: 16)
@@ -47,6 +47,41 @@ final class PanelUI: ObservableObject {
     /// The panel's window, so the key monitor ignores keys typed in other windows.
     weak var window: NSWindow?
     var keyMonitor: Any?
+}
+
+/// Lightens the menu bar window in light mode: about 22% white turns its #8C8C8C grey into #A6A6A6.
+struct PanelTint: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View { Color.white.opacity(scheme == .light ? 0.22 : 0) }
+}
+
+/// Slightly rounder corners for the menu bar window than the system's default.
+enum PanelShape {
+    static let radius: CGFloat = 16
+
+    @MainActor static func round(_ window: NSWindow?) {
+        guard let window, let frame = window.contentView?.superview else { return }
+        for case let fx as NSVisualEffectView in [frame] + frame.subviews {
+            fx.maskImage = mask(radius)
+        }
+        frame.wantsLayer = true
+        frame.layer?.cornerRadius = radius
+        frame.layer?.cornerCurve = .continuous
+        frame.layer?.masksToBounds = true
+        window.invalidateShadow()
+    }
+
+    private static func mask(_ r: CGFloat) -> NSImage {
+        let size = NSSize(width: r * 2 + 1, height: r * 2 + 1)
+        let img = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+        img.resizingMode = .stretch
+        return img
+    }
 }
 
 /// Reports the window a view lives in.
@@ -88,14 +123,14 @@ struct Panel: View {
                     TextField("Search all files", text: $ui.query)
                         .textFieldStyle(.roundedBorder).controlSize(.small)
                         .onSubmit { if let h = finder.selectedHit { finder.open(h) } }
-                        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
+                        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
                     HStack {
                         Text(searchStatus).contentTransition(.numericText())
                         Spacer(minLength: 6)
                         if hasQuery && !finder.hits.isEmpty { Text("↩ open  ⌘↩ show") }
                     }
-                    .font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
-                    .padding(.horizontal, 18).padding(.bottom, 6)
+                    .font(.app(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                    .padding(.horizontal, 22).padding(.bottom, 8)
                     Divider().opacity(0.3)
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -105,10 +140,10 @@ struct Panel: View {
             } else {
                 Group {
                     Text(m.sectionTitle)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.app(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                         .contentTransition(.opacity)
-                        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
+                        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 6)
                     driveCard
                     if !shown.isEmpty && m.snap.reachable { fileList }
                 }
@@ -117,11 +152,13 @@ struct Panel: View {
             Divider().opacity(0.3)
             footer
         }
-        .frame(width: 300)
+        .frame(width: 320)
+        .font(.app(size: 13))
+        .background(PanelTint())
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
         .animation(Motion.smooth, value: hasQuery)
-        .background(WindowReader { [ui] w in ui.window = w })
+        .background(WindowReader { [ui] w in ui.window = w; PanelShape.round(w) })
         .onChange(of: ui.query) { _, q in finder.search(q) }
         .onChange(of: ui.searching) { _, on in
             if on { finder.refresh(force: finder.indexed == 0); watchKeys() } else { stopKeys() }
@@ -166,7 +203,7 @@ struct Panel: View {
         Group {
             if finder.hits.isEmpty {
                 Text(finder.loading ? "Indexing…" : "No matches")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.app(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 18)
             } else {
                 ScrollViewReader { proxy in
@@ -178,7 +215,7 @@ struct Panel: View {
                                     .id(h.id)
                             }
                         }
-                        .padding(.horizontal, 18).padding(.vertical, 8)
+                        .padding(.horizontal, 22).padding(.vertical, 10)
                     }
                     .onChange(of: finder.selected) { _, i in
                         if finder.hits.indices.contains(i) { proxy.scrollTo(finder.hits[i].id) }
@@ -194,8 +231,8 @@ struct Panel: View {
             Milkshake(state: m.state, size: 20)
                 .help("Shake it")
             VStack(alignment: .leading, spacing: 0) {
-                Text("JuiceBar").font(.system(size: 14, weight: .medium))
-                Text(m.subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text("JuiceBar").font(.app(size: 14, weight: .medium))
+                Text(m.subtitle).font(.app(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     .contentTransition(.numericText())
                     .animation(Motion.quick, value: m.subtitle)
             }
@@ -204,18 +241,18 @@ struct Panel: View {
                 ui.searching.toggle()
                 if !ui.searching { ui.query = "" }
             } label: {
-                Image(systemName: ui.searching ? "xmark" : "magnifyingglass").font(.system(size: 12))
+                Image(systemName: ui.searching ? "xmark" : "magnifyingglass").font(.app(size: 12))
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(IconButtonStyle())
             .help(ui.searching ? "Close search" : "Search all files")
             Button { open(.general) } label: {
-                Image(systemName: "gearshape").font(.system(size: 12))
+                Image(systemName: "gearshape").font(.app(size: 12))
             }
             .buttonStyle(IconButtonStyle())
             .help("Settings")
         }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+        .padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 14)
     }
 
     private var driveCard: some View {
@@ -223,7 +260,7 @@ struct Panel: View {
             HStack(spacing: 6) {
                 Button { NSWorkspace.shared.open(URL(fileURLWithPath: mountPath)) } label: {
                     Image(systemName: m.snap.reachable ? "folder" : "externaldrive.badge.xmark")
-                        .font(.system(size: 13))
+                        .font(.app(size: 13))
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(FolderButtonStyle())
@@ -232,8 +269,8 @@ struct Panel: View {
                 Button { open(.overview) } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("myspace").font(.system(size: 13))
-                            Text(m.driveDetail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                            Text("myspace").font(.app(size: 13))
+                            Text(m.driveDetail).font(.app(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                                 .contentTransition(.numericText())
                                 .animation(Motion.quick, value: m.driveDetail)
                         }
@@ -248,7 +285,7 @@ struct Panel: View {
                         .transition(.opacity)
                 } else {
                     Button { m.snap.reachable ? m.pause() : m.resume() } label: {
-                        Image(systemName: m.snap.reachable ? "pause.fill" : "play.fill").font(.system(size: 11))
+                        Image(systemName: m.snap.reachable ? "pause.fill" : "play.fill").font(.app(size: 11))
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(IconButtonStyle())
@@ -261,7 +298,7 @@ struct Panel: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             }
         }
-        .padding(.horizontal, 14).padding(.bottom, 8)
+        .padding(.horizontal, 18).padding(.bottom, 12)
     }
 
     private var fileList: some View {
@@ -276,7 +313,7 @@ struct Panel: View {
             if shown.count > 3 {
                 Button { open(.uploads) } label: {
                     Text("\(shown.count - 3) more · Show All")
-                        .font(.system(size: 12))
+                        .font(.app(size: 12))
                         .contentTransition(.numericText())
                 }
                 .buttonStyle(TextLinkStyle())
@@ -285,17 +322,17 @@ struct Panel: View {
         }
         .animation(Motion.smooth, value: items.map(\.id))
         .animation(Motion.quick, value: shown.count)
-        .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 10)
+        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 14)
     }
 
     private var footer: some View {
         HStack {
-            Text("Version \(appVersion)").font(.system(size: 11)).foregroundStyle(.tertiary)
+            Text("Version \(appVersion)").font(.app(size: 11)).foregroundStyle(.tertiary)
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
-                .buttonStyle(TextLinkStyle()).font(.system(size: 11))
+                .buttonStyle(TextLinkStyle()).font(.app(size: 11))
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
+        .padding(.horizontal, 18).padding(.vertical, 12)
     }
 }
 
@@ -345,15 +382,15 @@ struct SearchRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 9) {
-                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 18)
+                Image(systemName: symbol).font(.app(size: 12)).foregroundStyle(.secondary).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(hit.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                    Text(hit.name).font(.app(size: 12)).lineLimit(1).truncationMode(.middle)
                     Text(hit.folder.isEmpty ? "myspace" : hit.folder)
-                        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                        .font(.app(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
                 Spacer(minLength: 4)
                 Button(action: reveal) {
-                    Image(systemName: "arrow.up.forward.app").font(.system(size: 11))
+                    Image(systemName: "arrow.up.forward.app").font(.app(size: 11))
                 }
                 .buttonStyle(IconButtonStyle(size: 22))
                 .help("Show in Finder (⌘↩)")

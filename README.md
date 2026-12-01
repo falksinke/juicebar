@@ -14,6 +14,8 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 - **Start-up and mounting.** Mount, unmount and restart buttons; open JuiceBar at login; mount at login; restart the mount automatically if it stops. With no launch agent yet, enter a metadata URL and mount point and choose Create & Mount.
 - **Search every file.** The panel's search box fuzzy-matches the names of all files on the volume (type `dag18beg` to find `dag-018-begrippen.json`), using [nucleo](https://github.com/helix-editor/nucleo), the matcher from the Helix editor. Click a result or press ↩ to open it; ⌘↩ or the arrow reveals it in Finder. ↑ and ↓ move through the results. `node_modules`, `.git` and similar folders are left out.
 - **Finder upload badges.** Turn on **Show upload badges in Finder** under JuiceBar › Advanced and enable **JuiceBar Finder** under System Settings › General › Login Items & Extensions › Finder. Keep JuiceBar running. Grey-and-white badges in Finder's own style: a check means uploaded, a clock means still only on this Mac, and an arrow shows upload activity. Right-click a file or folder to copy its path or open JuiceBar’s Uploads page.
+- **Open the bucket in AWS** from the Volume and Cost pages (the S3 console at this volume's folder).
+- **Inter** as the typeface (bundled, SIL Open Font License).
 - **Light, dark or system appearance.**
 
 ![Overview](screenshots/overview.png)

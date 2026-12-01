@@ -113,7 +113,7 @@ final class FinderSync: FIFinderSync {
         guard force || stamp != nextStamp else { return }
         guard let data = try? Data(contentsOf: snapshotURL),
               let value = try? JSONDecoder().decode(BadgeSnapshot.self, from: data),
-              value.enabled, value.mount.hasPrefix("/"), value.mount != "/" else {
+              value.mount.hasPrefix("/"), value.mount != "/" else {
             clear()
             return
         }
@@ -186,7 +186,7 @@ final class FinderSync: FIFinderSync {
     }
 
     private func applyBadge(to url: URL) {
-        guard let path = relativePath(for: url), let snapshot else {
+        guard let path = relativePath(for: url), let snapshot, snapshot.enabled else {
             setBadge("", for: url)
             return
         }
@@ -208,6 +208,9 @@ final class FinderSync: FIFinderSync {
         let urls = (selected.isEmpty ? targeted : selected).filter { relativePath(for: $0) != nil }
         guard !urls.isEmpty else { return nil }
         let menu = NSMenu()
+        if urls.count == 1, let url = urls.first, relativePath(for: url) != "" {
+            addAction("Clone Instantly", host: "clone", path: url.path, to: menu)
+        }
         let copy = NSMenuItem(title: "Copy Path", action: #selector(copyPaths(_:)), keyEquivalent: "")
         copy.target = self
         copy.representedObject = urls.map(\.path)
@@ -216,6 +219,21 @@ final class FinderSync: FIFinderSync {
         show.target = self
         menu.addItem(show)
         return menu
+    }
+
+    private func addAction(_ title: String, host: String, path: String, to menu: NSMenu) {
+        var request = URLComponents()
+        request.scheme = "juicebar"
+        request.host = host
+        request.queryItems = [URLQueryItem(name: "path", value: path)]
+        let item = NSMenuItem(title: title, action: #selector(openAction(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = request.url
+        menu.addItem(item)
+    }
+
+    @objc private func openAction(_ item: NSMenuItem) {
+        if let url = item.representedObject as? URL { NSWorkspace.shared.open(url) }
     }
 
     @objc private func copyPaths(_ sender: NSMenuItem) {

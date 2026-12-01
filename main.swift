@@ -207,15 +207,18 @@ struct JuiceBarApp: App {
 
         Window("JuiceBar", id: "main") {
             MainWindow(m: monitor, winUI: winUI, sm: sm)
-                .handlesExternalEvents(preferring: ["uploads"], allowing: ["uploads"])
+                .handlesExternalEvents(preferring: ["uploads", "clone"], allowing: ["uploads", "clone"])
                 .onOpenURL { url in
-                    guard url == URL(string: "juicebar://uploads") else { return }
+                    guard url == URL(string: "juicebar://uploads") else {
+                        FinderActions.handle(url)
+                        return
+                    }
                     winUI.query = ""
                     winUI.page = .uploads
                     NSApp.activate(ignoringOtherApps: true)
                 }
         }
-        .handlesExternalEvents(matching: ["uploads"])
+        .handlesExternalEvents(matching: ["uploads", "clone"])
         .defaultSize(width: 960, height: 680)
     }
 }

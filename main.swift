@@ -71,8 +71,8 @@ enum Preview {
         }
         write(DeveloperPage(m: up, sm: sm, sample: true).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
         write(S3CostPage(model: up.s3Cost).padding(28), to: prefix + "-cost.png", width: 720, dark: false)
-        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 320, dark: false)
-        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 320, dark: true)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 246, dark: false)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 246, dark: true)
         write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
         write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
         write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)

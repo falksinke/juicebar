@@ -73,6 +73,7 @@ struct Snapshot: Equatable, Sendable {
     var stagingBytes = 0.0
     var errors = 0.0
     var cacheBytes = 0.0
+    var lastBackup = 0.0
     var usedSpace = 0.0
     var uptime = 0.0
     var version = ""
@@ -101,6 +102,7 @@ func parseMetrics(_ text: String) -> Snapshot {
         case "juicefs_object_request_errors", "juicefs_staging_block_errors": s.errors += value
         case "juicefs_blockcache_bytes": s.cacheBytes = value
         case "juicefs_used_space": s.usedSpace = value
+        case "juicefs_last_successful_backup": s.lastBackup = value
         case "juicefs_uptime": s.uptime = value
         default: break
         }
@@ -260,6 +262,7 @@ final class Monitor: ObservableObject {
     @Published var downRate = 0.0
     @Published var files: [FileEntry] = []
     let history = RateHistory()
+    let warnings = DriveWarnings()
     let menuStatus = MenuBarStatus()
     @Published var busy = false
     @Published var batchDone = 0.0
@@ -288,6 +291,7 @@ final class Monitor: ObservableObject {
         badges = live ? BadgeService() : nil
         reloadSettings()
         guard live else { return }
+        warnings.start()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
@@ -315,6 +319,7 @@ final class Monitor: ObservableObject {
     func reloadSettings() {
         let s = MountSettings.load()
         badges?.configure(s, enabled: finderBadges)
+        warnings.configure(s)
         cacheLimit = s.cacheGB * 1_073_741_824
         writeback = s.bool("writeback")
         metricsAddr = s.get("metrics")
@@ -377,6 +382,7 @@ final class Monitor: ObservableObject {
     }
 
     private func apply(_ parsed: Snapshot?) {
+        warnings.sample(parsed)
         badges?.metrics(parsed)
         defer { menuStatus.update(state, text: menuText) }
         guard let s = parsed else {
@@ -510,9 +516,10 @@ final class Monitor: ObservableObject {
     }
     private var domain: String { "gui/\(getuid())" }
 
-    func pause() { Task { await launchctl(["bootout", "\(domain)/\(agentLabel)"]) } }
-    func resume() { Task { await launchctl(["bootstrap", domain, agentPlist]) } }
+    func pause() { warnings.intentionalPause(true); Task { await launchctl(["bootout", "\(domain)/\(agentLabel)"]) } }
+    func resume() { warnings.intentionalPause(false); Task { await launchctl(["bootstrap", domain, agentPlist]) } }
     func restart() {
+        warnings.intentionalPause(false)
         Task {
             await launchctl(["bootout", "\(domain)/\(agentLabel)"])
             await launchctl(["bootstrap", domain, agentPlist])

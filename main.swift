@@ -69,6 +69,9 @@ enum Preview {
         write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
         write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
         write(DeveloperPage(m: up, sm: sm, sample: true).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
+        let warning = sampleMonitor()
+        warning.warnings.messages = ["Uploads were still queued before sleep. Keep the writeback cache on this Mac until JuiceFS finishes uploading."]
+        write(Panel(m: warning, winUI: WindowUI()), to: prefix + "-warnings.png", width: 300, dark: false)
         let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
                     "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
             .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
@@ -119,6 +122,7 @@ nonisolated(unsafe) var _testWatcher: FileWatcher?
 
 @main
 struct JuiceBarApp: App {
+    @NSApplicationDelegateAdaptor(JuiceBarAppDelegate.self) private var delegate
     private static let monitor = Monitor()
     @StateObject private var winUI = WindowUI()
     @StateObject private var sm = SettingsModel()

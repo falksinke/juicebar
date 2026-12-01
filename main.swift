@@ -102,6 +102,10 @@ enum Preview {
         write(S3CostPage(model: up.s3Cost).padding(28), to: prefix + "-cost.png", width: 720, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 300, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 300, dark: true)
+        let completed = sampleMonitor(state: .idle)
+        completed.batch = BatchCheck.finished(at: Date().addingTimeInterval(-8))
+        write(Panel(m: completed, winUI: WindowUI()), to: prefix + "-panel-receipt.png", width: 300, dark: false)
+        write(Panel(m: completed, winUI: WindowUI()), to: prefix + "-panel-receipt-dark.png", width: 300, dark: true)
         write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
         write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
         write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)
@@ -198,6 +202,7 @@ struct JuiceBarApp: App {
 
     init() {
         let args = CommandLine.arguments
+        if args.contains("--batch-test") { BatchCheck.run(); exit(0) }
         if args.contains("--s3-cost-test") { S3CostCheck.run() }
         if args.contains("--badge-status-test") {
             do { try checkBadgeStatus(); exit(0) }

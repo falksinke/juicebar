@@ -258,6 +258,18 @@ struct Panel: View {
                 }
             }
             DriveSafetyFacts(warnings: m.warnings)
+            if m.state == .idle, let receipt = m.batch.receipt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if receipt.visible(at: context.date) {
+                        HStack(spacing: 5) {
+                            Text(receipt.detail(at: context.date)).font(.system(size: 11)).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.9)
+                            InfoButton(text: Explain.text["last-batch"]!, title: "last batch")
+                        }
+                    }
+                }
+                .transition(.opacity)
+            }
             if showsBar {
                 VolumeBar(value: m.progress, active: m.state == .uploading)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))

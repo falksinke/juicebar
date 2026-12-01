@@ -231,7 +231,7 @@ final class Monitor: ObservableObject {
     @Published var writeback = false
 
     @Published var newUploadError = false
-    private var idlePolls = 0
+    @Published var batch = UploadBatch()
     private var last: (Snapshot, Date)?
     private var timer: Timer?
     private let watcher = FileWatcher()
@@ -368,6 +368,9 @@ final class Monitor: ObservableObject {
         badges?.metrics(parsed)
         let now = Date()
         s3Cost.observe(parsed?.s3Meter, at: now)
+        batch.observe(parsed, at: now)
+        if batchDone != batch.done { batchDone = batch.done }
+        if batchTotal != batch.total { batchTotal = batch.total }
         defer { menuStatus.update(state, text: menuText, mounting: mounting) }
         let newError = parsed?.hasNewErrors(since: last?.0) == true
         if newUploadError != newError { newUploadError = newError }
@@ -395,22 +398,6 @@ final class Monitor: ObservableObject {
         }
         if upRate != upload { upRate = upload }
         if downRate != download { downRate = download }
-
-        // Upload volume for the current batch: bytes already sent vs. sent + still waiting.
-        let pendingBytes = max(s.stagingBytes, s.uploading * 4_194_304)
-        if pendingBytes > 0 || putDelta > 0 {
-            idlePolls = 0
-            let done = batchDone + putDelta
-            if batchDone != done { batchDone = done }
-            let total = done + pendingBytes
-            if batchTotal != total { batchTotal = total }
-        } else {
-            idlePolls += 1
-            if idlePolls >= 3 {
-                if batchDone != 0 { batchDone = 0 }
-                if batchTotal != 0 { batchTotal = 0 }
-            }
-        }
 
         last = (s, now)
         if snap != s { snap = s }

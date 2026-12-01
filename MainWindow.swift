@@ -4,14 +4,16 @@ import Charts
 
 final class WindowUI: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
-        case overview = "Overview", uploads = "Uploads"
-        case cache = "Cache", network = "Network"
+        case overview = "Overview", uploads = "Uploads", volume = "Volume"
+        case cache = "Cache", network = "Network", metadata = "Metadata"
         case general = "General", advanced = "Advanced", about = "About"
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .overview: return "gauge.with.dots.needle.33percent"
             case .uploads: return "arrow.up.circle"
+            case .volume: return "externaldrive"
+            case .metadata: return "list.bullet.rectangle"
             case .cache: return "internaldrive"
             case .network: return "network"
             case .general: return "gearshape"
@@ -23,10 +25,12 @@ final class WindowUI: ObservableObject {
             switch self {
             case .overview: return "status stored uploaded downloaded throughput chart"
             case .uploads: return "files queued synced recent"
-            case .cache: return "cache size disk free buffer prefetch read"
-            case .network: return "parallel uploads limit bandwidth writeback background mbps"
-            case .general: return "appearance light dark mode theme mount finder"
-            case .advanced: return "restart pause logs launch agent flags metadata"
+            case .volume: return "metadata url mount point location juicefs program subdir read-only bucket storage block compression trash"
+            case .metadata: return "backup attribute entry cache open atime background jobs index"
+            case .cache: return "cache size disk free buffer prefetch read location eviction expire checksum"
+            case .network: return "parallel uploads downloads limit bandwidth writeback background mbps delay hours timeout retries"
+            case .general: return "appearance light dark mode theme mount unmount login startup keepalive status"
+            case .advanced: return "logs launch agent flags appledouble finder local xattr metrics command"
             case .about: return "version juicefs"
             }
         }
@@ -35,8 +39,8 @@ final class WindowUI: ObservableObject {
     @Published var query = ""
 
     static let sections: [(String, [Page])] = [
-        ("JuiceFS", [.overview, .uploads]),
-        ("Storage", [.cache, .network]),
+        ("JuiceFS", [.overview, .uploads, .volume]),
+        ("Storage", [.cache, .network, .metadata]),
         ("System", [.general, .advanced, .about]),
     ]
 }
@@ -146,27 +150,6 @@ struct StatusBanner: View {
             Banner(text: "JuiceFS is retrying uploads. Pending blocks are kept on this Mac.")
         default:
             EmptyView()
-        }
-    }
-}
-
-struct ApplyBar: View {
-    @ObservedObject var sm: SettingsModel
-    @ObservedObject var m: Monitor
-    var body: some View {
-        if sm.dirty || sm.error != nil {
-            VStack(alignment: .leading, spacing: 8) {
-                if let e = sm.error { Text(e).font(.system(size: 12)).foregroundStyle(.red).transition(.opacity) }
-                HStack {
-                    Text("Applying restarts the mount after flushing pending uploads. Close files in ~/JuiceFS first.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Reset") { sm.reload() }
-                    Button("Apply & Restart Mount") { sm.apply(m) }
-                        .buttonStyle(.borderedProminent).disabled(m.busy)
-                }
-            }
-            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
@@ -320,165 +303,6 @@ struct UploadsPage: View {
     }
 }
 
-struct CachePage: View {
-    @ObservedObject var m: Monitor
-    @ObservedObject var sm: SettingsModel
-    private func ib(_ v: Binding<Int>) -> Binding<Double> {
-        Binding(get: { Double(v.wrappedValue) }, set: { v.wrappedValue = Int($0) })
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeader(title: "Cache", sub: "Recently read blocks are kept on this Mac so reopening is instant.")
-            HStack(spacing: 10) {
-                Tile(label: "In use", value: gib(m.snap.cacheBytes), sub: "of \(gib(m.cacheLimit))")
-                Tile(label: "Disk free", value: String(format: "%.0f GB", diskFreeGB()), sub: "on this Mac")
-            }
-            Card {
-                SettingRow(title: "Cache size", value: "\(sm.s.cacheGB) GB",
-                           note: "The cache also stops growing when free disk space drops below the reserve.") {
-                    Slider(value: ib($sm.s.cacheGB), in: 1...100, step: 1)
-                }
-                Divider().padding(.leading, 16)
-                SettingRow(title: "Keep disk free", value: "\(Int(sm.s.freeRatio * 100))%") {
-                    Picker("", selection: $sm.s.freeRatio) {
-                        ForEach([0.05, 0.1, 0.15, 0.2, 0.3], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented)
-                }
-                Divider().padding(.leading, 16)
-                SettingRow(title: "Read/write buffer", value: "\(sm.s.bufferMiB) MiB") {
-                    Picker("", selection: $sm.s.bufferMiB) {
-                        ForEach([128, 300, 512, 1024, 2048], id: \.self) { Text("\($0)").tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented)
-                }
-                Divider().padding(.leading, 16)
-                SettingRow(title: "Prefetch blocks", value: "\(sm.s.prefetch)",
-                           note: "Blocks read ahead in parallel. Higher is faster for big sequential reads.") {
-                    Stepper("", value: $sm.s.prefetch, in: 0...8).labelsHidden()
-                }
-            }
-            ApplyBar(sm: sm, m: m)
-        }
-        .animation(Motion.smooth, value: sm.dirty)
-        .animation(Motion.smooth, value: sm.error)
-    }
-}
-
-struct NetworkPage: View {
-    @ObservedObject var m: Monitor
-    @ObservedObject var sm: SettingsModel
-    private func limit(_ v: Int) -> String { v == 0 ? "Unlimited" : "\(v) Mbps" }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeader(title: "Network", sub: "How JuiceFS talks to S3.")
-            Card {
-                SettingRow(title: "Parallel uploads", value: "\(sm.s.maxUploads)") {
-                    Stepper("", value: $sm.s.maxUploads, in: 1...100).labelsHidden()
-                }
-                Divider().padding(.leading, 16)
-                SettingRow(title: "Upload limit", value: limit(sm.s.uploadLimit)) {
-                    Stepper("", value: $sm.s.uploadLimit, in: 0...1000, step: 10).labelsHidden()
-                }
-                Divider().padding(.leading, 16)
-                SettingRow(title: "Download limit", value: limit(sm.s.downloadLimit)) {
-                    Stepper("", value: $sm.s.downloadLimit, in: 0...1000, step: 10).labelsHidden()
-                }
-                Divider().padding(.leading, 16)
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Background uploads (writeback)", isOn: $sm.s.writeback).font(.system(size: 13))
-                    Text("Writes finish instantly and upload later. Faster, but S3 can lag behind your disk, and the local cache must stay intact until it catches up.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-            }
-            ApplyBar(sm: sm, m: m)
-        }
-        .animation(Motion.smooth, value: sm.dirty)
-        .animation(Motion.smooth, value: sm.error)
-    }
-}
-
-struct GeneralPage: View {
-    @ObservedObject var m: Monitor
-    @ObservedObject var ap = AppearanceModel.shared
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeader(title: "General")
-            Card {
-                SettingRow(title: "Appearance", value: ap.mode.rawValue) {
-                    Picker("", selection: $ap.mode) {
-                        ForEach(AppearanceModel.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented)
-                }
-                Divider().padding(.leading, 16)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Mount location").font(.system(size: 13))
-                        Text("~/JuiceFS").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: mountPath)) }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                Divider().padding(.leading, 16)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Mount at login").font(.system(size: 13))
-                        Text("Handled by the launch agent \(agentLabel)").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(FileManager.default.fileExists(atPath: agentPlist) ? "On" : "Off").foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-            }
-        }
-    }
-}
-
-struct AdvancedPage: View {
-    @ObservedObject var m: Monitor
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeader(title: "Advanced")
-            Card {
-                HStack {
-                    Text("Mount").font(.system(size: 13))
-                    Spacer()
-                    if m.busy { ProgressView().controlSize(.small) }
-                    if m.snap.reachable {
-                        Button("Pause") { m.pause() }
-                        Button("Restart") { m.restart() }
-                    } else {
-                        Button("Resume") { m.resume() }
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                Divider().padding(.leading, 16)
-                HStack {
-                    Text("Logs and metadata").font(.system(size: 13))
-                    Spacer()
-                    Button("Open ~/.juicefs") { NSWorkspace.shared.open(URL(fileURLWithPath: metaDir)) }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                Divider().padding(.leading, 16)
-                HStack {
-                    Text("Launch agent").font(.system(size: 13))
-                    Spacer()
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agentPlist)]) }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Mount command").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                Card {
-                    Text((MountSettings.readArgs() ?? ["(launch agent not found)"]).joined(separator: " "))
-                        .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-    }
-}
-
 struct AboutPage: View {
     @ObservedObject var m: Monitor
     var body: some View {
@@ -521,10 +345,12 @@ struct PageContent: View {
         switch page {
         case .overview: OverviewPage(m: m)
         case .uploads: UploadsPage(m: m)
+        case .volume: VolumePage(m: m, sm: sm)
         case .cache: CachePage(m: m, sm: sm)
         case .network: NetworkPage(m: m, sm: sm)
-        case .general: GeneralPage(m: m)
-        case .advanced: AdvancedPage(m: m)
+        case .metadata: MetadataPage(m: m, sm: sm)
+        case .general: GeneralPage(m: m, sm: sm)
+        case .advanced: AdvancedPage(m: m, sm: sm)
         case .about: AboutPage(m: m)
         }
     }
@@ -579,6 +405,9 @@ struct MainWindow: View {
                 .animation(Motion.smooth ?? .easeOut(duration: 0.15), value: winUI.page)
             }
             .background(Palette.contentBackground)
+            .safeAreaInset(edge: .bottom, spacing: 0) { ApplyBar(sm: sm, m: m) }
+            .animation(Motion.smooth, value: sm.dirty)
+            .animation(Motion.smooth, value: sm.error)
             .toolbarBackground(Palette.contentBackground, for: .windowToolbar)
             .toolbarBackground(.visible, for: .windowToolbar)
         }

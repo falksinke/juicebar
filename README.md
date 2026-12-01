@@ -9,7 +9,8 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 - **Menu bar status.** Upload progress as a percentage of the bytes waiting to go to object storage, plus badges for downloading, errors and "not mounted".
 - **Panel.** Recently written files with their state (Queued, Uploading, Synced), an upload-volume bar and a pause/resume button for the mount.
 - **Window.** Overview tiles and a throughput chart, a full list of recent uploads, and settings in a sidebar layout.
-- **Mount settings.** Cache size, free-space reserve, buffer, prefetch, parallel uploads, bandwidth limits and writeback. JuiceBar edits the launch agent's mount arguments and restarts the mount to apply them.
+- **Full mount configuration.** Every useful `juicefs mount` option has a control: cache size, location, eviction and expiry; upload and download parallelism, limits, delays and timeouts; writeback; metadata backup interval and caching; subfolder and read-only mounts; Finder options such as hiding `._` files. Unknown flags are kept, and an Advanced page shows the exact command. Changes are saved to the launch agent and applied by restarting the mount.
+- **Start-up and mounting.** Mount, unmount and restart buttons; open JuiceBar at login; mount at login; restart the mount automatically if it stops. With no launch agent yet, enter a metadata URL and mount point and choose Create & Mount.
 - **Light, dark or system appearance.**
 
 ![Overview](screenshots/overview.png)
@@ -26,7 +27,7 @@ It assumes this setup, which is hard-coded in `Core.swift`:
 | Metadata and logs | `~/.juicefs` |
 | Launch agent | `~/Library/LaunchAgents/com.falksinke.juicefs.plist`, with `juicefs mount <meta-url> ~/JuiceFS …` as its program arguments |
 
-Change those constants to match your own setup.
+The mount point, metadata URL and juicefs path can be changed on the Volume page. The launch agent label and `~/.juicefs` folder are constants in `Core.swift`.
 
 ## Build
 

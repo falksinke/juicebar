@@ -66,7 +66,10 @@ enum Preview {
         write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
         write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)
         write(CachePage(m: up, sm: sm).padding(28), to: prefix + "-cache.png", width: 720, dark: false)
-        write(GeneralPage(m: up).padding(28), to: prefix + "-general.png", width: 720, dark: false)
+        write(GeneralPage(m: up, sm: sm).padding(28), to: prefix + "-general.png", width: 720, dark: false)
+        write(NetworkPage(m: up, sm: sm).padding(28), to: prefix + "-network.png", width: 720, dark: false)
+        write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
+        write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
     }
 
     static func renderIcons(path: String) {
@@ -128,9 +131,15 @@ struct JuiceBarApp: App {
         // Prints parsed settings and the arguments that would be written (writes nothing).
         if args.contains("--settings-dryrun") {
             let s = MountSettings.load()
-            print("current:  \((MountSettings.readArgs() ?? []).joined(separator: " "))")
+            let cur = MountSettings.readArgs() ?? []
+            print("current:  \(cur.joined(separator: " "))")
             print("rebuilt:  \(s.arguments().joined(separator: " "))")
-            print("roundtrip identical: \(s.arguments() == (MountSettings.readArgs() ?? []))")
+            print("same flags: \(Set(s.arguments()) == Set(cur) && s.arguments().count == cur.count)")
+            print("runAtLoad=\(s.runAtLoad) keepAlive=\(s.keepAlive) fuse=\(s.fuse) extra=\(s.extra)")
+            // parse a tricky made-up command and print it back
+            let t = MountSettings.parse(["/bin/juicefs", "mount", "redis://h/1", "/mnt", "--writeback", "--cache-size=2048",
+                                         "-o", "noappledouble,volname=Juice", "--foo", "bar", "--baz", "--backup-meta", "24h"])
+            print("test:     \(t.arguments().joined(separator: " "))")
             exit(0)
         }
         // Prints file events on the mount for 12s.

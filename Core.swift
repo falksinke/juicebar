@@ -2,11 +2,15 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.5.0"
+let appVersion = "0.7.0"
 let agentLabel = "com.falksinke.juicefs"
-let mountPath = NSString(string: "~/JuiceFS").expandingTildeInPath
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
+/// Mount point from the launch agent; updated when settings are applied.
+nonisolated(unsafe) var mountPath: String = {
+    if let a = NSDictionary(contentsOfFile: agentPlist)?["ProgramArguments"] as? [String], a.count > 3 { return a[3] }
+    return NSString(string: "~/JuiceFS").expandingTildeInPath
+}()
 
 func bytes(_ v: Double) -> String {
     let f = ByteCountFormatter()
@@ -32,92 +36,6 @@ func diskFreeGB() -> Double {
     let url = URL(fileURLWithPath: NSHomeDirectory())
     let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
     return Double(v?.volumeAvailableCapacityForImportantUsage ?? 0) / 1_073_741_824
-}
-
-// MARK: - Mount settings (stored in the launch agent's ProgramArguments)
-
-struct MountSettings: Equatable {
-    var cacheGB = 12
-    var freeRatio = 0.1
-    var bufferMiB = 300
-    var prefetch = 1
-    var maxUploads = 20
-    var uploadLimit = 0      // Mbps, 0 = unlimited
-    var downloadLimit = 0    // Mbps, 0 = unlimited
-    var writeback = false
-    var extra: [String] = [] // flags we don't manage, kept as-is
-
-    static func readArgs() -> [String]? {
-        guard let d = NSDictionary(contentsOfFile: agentPlist) as? [String: Any] else { return nil }
-        return d["ProgramArguments"] as? [String]
-    }
-
-    static func load() -> MountSettings {
-        var s = MountSettings()
-        guard let args = readArgs() else { return s }
-        var i = 4 // juicefs mount <meta> <mountpoint>
-        while i < args.count {
-            let a = args[i]
-            let v: String? = i + 1 < args.count ? args[i + 1] : nil
-            switch a {
-            case "--cache-size": if let v, let n = Double(v) { s.cacheGB = max(1, Int((n / 1024).rounded())) }; i += 2
-            case "--free-space-ratio": if let v, let n = Double(v) { s.freeRatio = n }; i += 2
-            case "--buffer-size": if let v, let n = Int(v) { s.bufferMiB = n }; i += 2
-            case "--prefetch": if let v, let n = Int(v) { s.prefetch = n }; i += 2
-            case "--max-uploads": if let v, let n = Int(v) { s.maxUploads = n }; i += 2
-            case "--upload-limit": if let v, let n = Int(v) { s.uploadLimit = n }; i += 2
-            case "--download-limit": if let v, let n = Int(v) { s.downloadLimit = n }; i += 2
-            case "--writeback": s.writeback = true; i += 1
-            default: s.extra.append(a); i += 1
-            }
-        }
-        return s
-    }
-
-    func arguments() -> [String] {
-        var a = Array((Self.readArgs() ?? []).prefix(4))
-        a += ["--cache-size", String(cacheGB * 1024), "--prefetch", String(prefetch)]
-        if freeRatio != 0.1 { a += ["--free-space-ratio", String(freeRatio)] }
-        if bufferMiB != 300 { a += ["--buffer-size", String(bufferMiB)] }
-        if maxUploads != 20 { a += ["--max-uploads", String(maxUploads)] }
-        if uploadLimit > 0 { a += ["--upload-limit", String(uploadLimit)] }
-        if downloadLimit > 0 { a += ["--download-limit", String(downloadLimit)] }
-        if writeback { a.append("--writeback") }
-        return a + extra
-    }
-
-    func save() throws {
-        guard var d = NSDictionary(contentsOfFile: agentPlist) as? [String: Any] else {
-            throw NSError(domain: "JuiceBar", code: 1, userInfo: [NSLocalizedDescriptionKey: "Launch agent not found"])
-        }
-        let bak = agentPlist + ".bak"
-        if !FileManager.default.fileExists(atPath: bak) { try? FileManager.default.copyItem(atPath: agentPlist, toPath: bak) }
-        d["ProgramArguments"] = arguments()
-        let data = try PropertyListSerialization.data(fromPropertyList: d, format: .xml, options: 0)
-        try data.write(to: URL(fileURLWithPath: agentPlist), options: .atomic)
-    }
-}
-
-@MainActor
-final class SettingsModel: ObservableObject {
-    @Published var s = MountSettings.load()
-    @Published var error: String?
-    private var original = MountSettings.load()
-    var dirty: Bool { s != original }
-
-    func reload() { s = MountSettings.load(); original = s; error = nil }
-
-    func apply(_ m: Monitor) {
-        do {
-            try s.save()
-            original = s
-            error = nil
-            m.reloadSettings()
-            m.restart()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
 }
 
 // MARK: - Appearance (System / Light / Dark)
@@ -233,6 +151,12 @@ final class FileWatcher {
             FSEventStreamStart(stream)
         }
     }
+
+    func stop() {
+        guard let stream else { return }
+        FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream)
+        self.stream = nil
+    }
 }
 
 // MARK: - Monitor
@@ -281,10 +205,19 @@ final class Monitor: ObservableObject {
         watcher.start(path: mountPath)
     }
 
+    private var metricsAddr = "127.0.0.1:9567"
+
     func reloadSettings() {
         let s = MountSettings.load()
-        cacheLimit = Double(s.cacheGB) * 1_073_741_824
-        writeback = s.writeback
+        cacheLimit = s.cacheGB * 1_073_741_824
+        writeback = s.bool("writeback")
+        metricsAddr = s.get("metrics")
+        if s.exists, s.mountPoint != mountPath {
+            mountPath = s.mountPoint
+            files = []
+            watcher.stop()
+            watcher.start(path: mountPath)
+        }
     }
 
     enum Change: Sendable { case upsert(FileEntry), remove(String) }
@@ -338,7 +271,7 @@ final class Monitor: ObservableObject {
     }
 
     func poll() {
-        guard let url = URL(string: "http://127.0.0.1:9567/metrics") else { return }
+        guard let url = URL(string: "http://\(metricsAddr)/metrics") else { return }
         var req = URLRequest(url: url)
         req.timeoutInterval = 1.5
         URLSession.shared.dataTask(with: req) { data, _, _ in

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.16.0"
+let appVersion = "0.16.1"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -15,6 +15,7 @@ nonisolated(unsafe) var mountPath: String = {
 func bytes(_ v: Double) -> String {
     let f = ByteCountFormatter()
     f.countStyle = .file
+    f.allowsNonnumericFormatting = false   // "0 KB", not "Zero KB"
     return f.string(fromByteCount: Int64(max(0, v)))
 }
 
@@ -484,12 +485,15 @@ final class Monitor: ObservableObject {
     var subtitle: String {
         switch state {
         case .notMounted: return "Not mounted"
-        case .error: return "Retrying uploads"
-        case .uploading: return batchTotal > 0 ? "Syncing · \(percent)% of \(bytes(batchTotal))" : "Syncing"
-        case .downloading: return "Downloading · \(bytes(downRate))/s"
+        case .error: return "Retrying · " + speeds
+        // Progress is on the drive card below, so the header shows live speeds.
+        case .uploading, .downloading: return speeds
         case .idle: return "Up to date"
         }
     }
+
+    /// "↑ 3,4 MB/s · ↓ 62 KB/s"
+    var speeds: String { "↑ \(bytes(upRate))/s · ↓ \(bytes(downRate))/s" }
 
     var sectionTitle: String {
         switch state {

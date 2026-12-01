@@ -136,6 +136,35 @@ struct JuiceBarApp: App {
             MainActor.assumeIsolated { Preview.renderIcons(path: args[i + 1]) }
             exit(0)
         }
+        // Switches every agent tool on and off in a copy of the real files and checks nothing else changed.
+        if let i = args.firstIndex(of: "--agent-instructions-test"), i + 1 < args.count {
+            MainActor.assumeIsolated {
+                let real = NSHomeDirectory(), tmp = args[i + 1]
+                AgentInstructions.root = tmp
+                for t in AgentInstructions.Tool.allCases {
+                    let src = real + t.path.dropFirst(tmp.count)
+                    try? FileManager.default.createDirectory(atPath: t.home, withIntermediateDirectories: true)
+                    try? FileManager.default.removeItem(atPath: t.path)
+                    try? FileManager.default.copyItem(atPath: String(src), toPath: t.path)
+                }
+                let a = AgentInstructions()
+                for t in AgentInstructions.Tool.allCases {
+                    let before = FileManager.default.contents(atPath: t.path)
+                    a.set(t, true)
+                    let on = a.enabled.contains(t)
+                    a.set(t, true) // twice: must not add a second block
+                    let text = (try? String(contentsOfFile: t.path, encoding: .utf8)) ?? ""
+                    let blocks = text.components(separatedBy: AgentInstructions.begin).count - 1
+                    a.set(t, false)
+                    let after = FileManager.default.contents(atPath: t.path)
+                    let same = t == .opencode
+                        ? (try? JSONSerialization.jsonObject(with: after ?? Data()) as? NSDictionary) == (try? JSONSerialization.jsonObject(with: before ?? Data()) as? NSDictionary)
+                        : (after == before || (before == nil && (after?.isEmpty ?? true)))
+                    print("\(t.rawValue): on=\(on) blocks=\(t == .opencode ? "n/a" : String(blocks)) restoredAfterOff=\(same) error=\(a.error ?? "none")")
+                }
+            }
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--render-volume-icon"), i + 1 < args.count {
             MainActor.assumeIsolated { writeIconset(args[i + 1], draw: drawVolumeIcon) }
             exit(0)
@@ -193,7 +222,7 @@ struct JuiceBarApp: App {
             _testWatcher = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(0) }
         }
-        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start() }
+        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start(); AgentInstructions().sync() }
     }
 
     var body: some Scene {

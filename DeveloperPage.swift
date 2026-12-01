@@ -48,6 +48,8 @@ struct DeveloperPage: View {
     @ObservedObject var sm: SettingsModel
     @StateObject private var gitFast = GitSpeedup()
     @StateObject private var trash = TrashModel()
+    @StateObject private var agents = AgentInstructions()
+    @StateObject private var copied = HoverBox()
 
     /// The development preset: values that suit many small, short-lived files on a single-user volume.
     static let preset: [(key: String, value: String)] = [
@@ -86,6 +88,41 @@ struct DeveloperPage: View {
                 }
             }
 
+            SettingsGroup(title: "Instructions for coding agents") {
+                Card {
+                    ForEach(Array(AgentInstructions.Tool.allCases.enumerated()), id: \.element) { i, t in
+                        if i > 0 { Divider().padding(.leading, 16) }
+                        InlineRow(title: t.rawValue,
+                                  note: agents.installed(t) || agents.enabled.contains(t) ? t.how : "Not installed on this Mac.",
+                                  info: i == 0 ? Explain.text["agent-instructions"] : nil) {
+                            Toggle("", isOn: Binding(get: { agents.enabled.contains(t) }, set: { agents.set(t, $0) }))
+                                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                                .disabled(!agents.installed(t) && !agents.enabled.contains(t))
+                        }
+                    }
+                    Divider().padding(.leading, 16)
+                    InlineRow(title: "Cursor", note: "Cursor has no global instructions file. Paste the passage into Cursor Settings › Rules › User Rules.") {
+                        Button(copied.on ? "Copied" : "Copy for Cursor") {
+                            agents.copyForCursor()
+                            copied.on = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied.on = false }
+                        }
+                    }
+                    Divider().padding(.leading, 16)
+                    InlineRow(title: "The passage", note: agents.error ?? "One shared text in ~/.config/juicebar/AGENTS-juicefs.md, updated with JuiceBar.") {
+                        Button("Show") {
+                            agents.sync()
+                            if !FileManager.default.fileExists(atPath: AgentInstructions.passagePath) {
+                                try? FileManager.default.createDirectory(atPath: (AgentInstructions.passagePath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                                try? (AgentInstructions.begin + "\n" + AgentInstructions.passage + "\n" + AgentInstructions.end + "\n")
+                                    .write(toFile: AgentInstructions.passagePath, atomically: true, encoding: .utf8)
+                            }
+                            NSWorkspace.shared.open(URL(fileURLWithPath: AgentInstructions.passagePath))
+                        }
+                    }
+                }
+            }
+
             SettingsGroup(title: "Uploads") { FlagCard(keys: ["upload-delay"], sm: sm) }
 
             SettingsGroup(title: "Name caches") { FlagCard(keys: ["attr-cache", "entry-cache", "dir-entry-cache"], sm: sm) }
@@ -106,6 +143,6 @@ struct DeveloperPage: View {
                 }
             }
         }
-        .onAppear { trash.load(meta: sm.s.metaURL); gitFast.reload() }
+        .onAppear { trash.load(meta: sm.s.metaURL); gitFast.reload(); agents.refresh() }
     }
 }

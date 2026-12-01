@@ -142,6 +142,12 @@ final class BadgeReader {
         return result
     }
 
+    private static func disappeared(_ error: Error) -> Bool {
+        let ns = error as NSError
+        return (ns.domain == NSCocoaErrorDomain && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(ns.code))
+            || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT))
+    }
+
     private func stagedBlocks() throws -> [Block] {
         var result: [String: Block] = [:]
         let manager = FileManager.default
@@ -152,19 +158,23 @@ final class BadgeReader {
             do {
                 let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                 guard values.isDirectory == true, values.isSymbolicLink != true else { throw BadgeMetadata.Failure.invalid }
-            } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+            } catch where Self.disappeared(error) {
                 // JuiceFS creates rawstaging lazily. Its absence is a legitimate empty queue.
                 continue
             }
             var failure: Error?
             guard let enumerator = manager.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
-                                                       options: [], errorHandler: { _, error in failure = error; return false }) else {
+                                                       options: [], errorHandler: { _, error in
+                if Self.disappeared(error) { return true }
+                failure = error
+                return false
+            }) else {
                 throw BadgeMetadata.Failure.unavailable
             }
             for case let file as URL in enumerator {
                 let values: URLResourceValues
                 do { values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) }
-                catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+                catch where Self.disappeared(error) {
                     continue // A successfully uploaded block can disappear during enumeration.
                 }
                 guard values.isSymbolicLink != true, values.isRegularFile == true else { continue }

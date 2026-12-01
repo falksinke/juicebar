@@ -115,3 +115,25 @@ struct DeveloperPage: View {
         .onAppear { trash.load(meta: sm.s.metaURL); gitFast.reload() }
     }
 }
+
+extension View {
+    /// NSSwitch needs a WindowServer connection even when drawn into an ImageRenderer.
+    /// Use a SwiftUI switch in headless previews; interactive settings use AppKit's switch.
+    @ViewBuilder func developerSwitchStyle() -> some View {
+        if CommandLine.arguments.contains("--render-ui") {
+            toggleStyle(PreviewSwitch())
+        } else {
+            toggleStyle(.switch)
+        }
+    }
+}
+
+private struct PreviewSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Capsule().fill(configuration.isOn ? Color.accentColor : Color.secondary.opacity(0.35))
+            .frame(width: 26, height: 15)
+            .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                Circle().fill(.white).padding(2)
+            }
+    }
+}

@@ -5,12 +5,14 @@ import Charts
 final class WindowUI: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
         case overview = "Overview", uploads = "Uploads", volume = "Volume"
+        case trash = "Trash"
         case cache = "Cache", network = "Network", metadata = "Metadata"
         case general = "General", developer = "Developer", advanced = "Advanced", about = "About"
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .overview: return "gauge.with.dots.needle.33percent"
+            case .trash: return "trash"
             case .uploads: return "arrow.up.circle"
             case .volume: return "externaldrive"
             case .metadata: return "list.bullet.rectangle"
@@ -25,13 +27,14 @@ final class WindowUI: ObservableObject {
         var keywords: String {
             switch self {
             case .overview: return "status stored uploaded downloaded throughput chart"
+            case .trash: return "recover restore deleted files bin"
             case .uploads: return "files queued synced recent"
             case .volume: return "metadata url mount point location juicefs program subdir read-only bucket storage block compression trash"
             case .metadata: return "backup attribute entry cache open atime background jobs index"
             case .cache: return "cache size disk free buffer prefetch read location eviction expire checksum"
             case .network: return "parallel uploads downloads limit bandwidth writeback background mbps delay hours timeout retries"
             case .general: return "appearance light dark mode theme mount unmount login startup keepalive status"
-            case .developer: return "git fsmonitor code repos agents dev upload delay name cache attribute entry trash recommended"
+            case .developer: return "git fsmonitor code repos agents maintenance local folders pinned offline projects dev upload delay name cache attribute entry trash recommended"
             case .advanced: return "logs launch agent flags appledouble finder local xattr metrics command"
             case .about: return "version juicefs"
             }
@@ -41,7 +44,7 @@ final class WindowUI: ObservableObject {
     @Published var query = ""
 
     static let sections: [(String, [Page])] = [
-        ("JuiceFS", [.overview, .uploads, .volume]),
+        ("JuiceFS", [.overview, .uploads, .volume, .trash]),
         ("Storage", [.cache, .network, .metadata]),
         ("System", [.general, .developer, .advanced, .about]),
     ]
@@ -353,6 +356,7 @@ struct PageContent: View {
     var body: some View {
         switch page {
         case .overview: OverviewPage(m: m)
+        case .trash: TrashBrowserPage()
         case .uploads: UploadsPage(m: m)
         case .volume: VolumePage(m: m, sm: sm)
         case .cache: CachePage(m: m, sm: sm)

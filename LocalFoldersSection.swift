@@ -118,9 +118,14 @@ struct LocalFoldersSection: View {
                               info: Explain.text["local-folders"]) {
                         Button("Choose Project…") { model.choose() }.disabled(model.busy)
                     }
+                    .padding(.horizontal, -16)
                     if !model.project.isEmpty {
                         HStack {
-                            Text(model.project).font(.system(size: 11)).textSelection(.enabled)
+                            if sample {
+                                Text(model.project).font(.system(size: 11))
+                            } else {
+                                Text(model.project).font(.system(size: 11)).textSelection(.enabled)
+                            }
                             Spacer()
                             if model.busy { ProgressView().controlSize(.small) }
                             Button("Refresh") { model.refresh() }.disabled(model.busy)
@@ -137,7 +142,7 @@ struct LocalFoldersSection: View {
                         HStack {
                             Button(project.id) { model.chooseProject(project.id) }.disabled(model.busy)
                             Spacer()
-                            Text("\(project.count) folders · \(bytes(Double(project.size)))").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("\(project.count) \(project.count == 1 ? "folder" : "folders") · \(bytes(Double(project.size)))").font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
                     if let error = model.error {
@@ -172,6 +177,7 @@ struct LocalFoldersSection: View {
                         }
                     }
                 }
+                .padding(.horizontal, 16).padding(.bottom, 12)
             }
         }
         .onAppear { if !sample { model.refreshOverview() } }

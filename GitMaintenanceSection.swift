@@ -46,7 +46,7 @@ struct GitMaintenanceSection: View {
                         Toggle("Background git maintenance", isOn: Binding(
                             get: { model.state.enabled },
                             set: { if $0 { model.confirmEnable = true } else { model.apply(false) } }
-                        )).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        )).labelsHidden().developerSwitchStyle().controlSize(.small)
                             .disabled(model.busy)
                     }
                 }

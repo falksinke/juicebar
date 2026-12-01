@@ -26,8 +26,8 @@ struct OfflineSection: View {
                             HStack(spacing: 8) {
                                 if model.active == pin.id { ProgressView().controlSize(.small) }
                                 Button("Refresh") { model.refresh(pin.id) }.disabled(model.active != nil)
-                                Button { model.remove(pin.id) } label: { Image(systemName: "minus.circle") }
-                                    .buttonStyle(.borderless).help("Remove pin; cached files are kept")
+                                Button("Unpin") { model.remove(pin.id) }
+                                    .help("Remove pin; cached files are kept")
                                     .accessibilityLabel("Remove offline pin for \((pin.path as NSString).lastPathComponent)")
                                     .disabled(model.active != nil)
                             }
@@ -36,7 +36,7 @@ struct OfflineSection: View {
                     Divider()
                     InlineRow(title: "Refresh daily while JuiceBar is running", info: Explain.text["offline-daily"]) {
                         Toggle("Refresh offline projects daily", isOn: $model.daily)
-                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                            .labelsHidden().developerSwitchStyle().controlSize(.small)
                     }
                 }
             }

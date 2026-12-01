@@ -64,7 +64,7 @@ Plain `./build.sh` only builds `JuiceBar.app` in this folder.
 
 The binary also has a few headless modes for development:
 
-- `--render-ui <prefix>` writes PNG previews of the panel and window pages.
+- `--render-ui <prefix>` writes PNG previews of the panel and window pages. Add `--developer-only` for the Developer page, Trash page and health warning banner.
 - `--render-icons <file.png>` renders every menu bar icon state.
 - `--render-volume-icon <dir.iconset>` writes the Finder drive icon (`VolumeIcon.icns`).
 - `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.

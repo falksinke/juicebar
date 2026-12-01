@@ -39,5 +39,31 @@ enum BadgeFixtures {
             FileRow(name: file.name, state: "Checking")
         }.padding(14)
         Preview.write(rows, to: prefix + "-file-evidence.png", width: 300, dark: false)
+        renderReveal(prefix: prefix, file: file)
+    }
+
+    private static func renderReveal(prefix: String, file: FileEntry) {
+        var selected: URL?
+        let existing = RecentFileReveal(exists: { $0 == "/JuiceBar-fixture/large.pdf" }, select: { selected = $0 })
+        existing.reveal(file)
+        waitForReveal(existing)
+        precondition(selected?.path == file.id, "Reveal must select the exact recent file")
+        let missing = RecentFileReveal(exists: { _ in false }, select: { _ in
+            preconditionFailure("A missing path must never open Finder")
+        })
+        missing.reveal(file)
+        waitForReveal(missing)
+        precondition(missing.feedback == "large.pdf moved or was removed.")
+        Preview.write(Text(missing.feedback ?? "").font(.system(size: 11)).padding(14),
+                      to: prefix + "-recent-missing.png", width: 300, dark: false)
+        print("Recent reveal fixtures: selected exact file URL; missing path shows feedback without Finder PASS")
+    }
+
+    private static func waitForReveal(_ model: RecentFileReveal) {
+        let deadline = Date().addingTimeInterval(2)
+        while model.checking && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(!model.checking, "Reveal fixture timed out")
     }
 }

@@ -64,6 +64,7 @@ struct Panel: View {
     @ObservedObject var m: Monitor
     @ObservedObject var winUI: WindowUI
     @StateObject private var ui = PanelUI()
+    @StateObject private var recentReveal = RecentFileReveal()
     @StateObject private var finder = FileSearch()
     @Environment(\.openWindow) private var openWindow
 
@@ -270,10 +271,17 @@ struct Panel: View {
         return VStack(alignment: .leading, spacing: 2) {
             // Path identity survives evidence updates, so inserting SyncedCheck runs its pop.
             ForEach(items) { f in
-                Button { open(.uploads) } label: { FileRow(name: f.name, state: m.fileState(f)) }
+                Button { recentReveal.reveal(f) } label: { FileRow(name: f.name, state: m.fileState(f)) }
                     .buttonStyle(RowButtonStyle(radius: 6, inset: 5))
+                    .help("Show \(f.name) in Finder")
                     .padding(.vertical, 2)
                     .transition(Motion.rowTransition)
+            }
+            if let feedback = recentReveal.feedback {
+                Text(feedback).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(feedback)
+                    .transition(.opacity)
             }
             if shown.count > 3 {
                 Button { open(.uploads) } label: {
@@ -374,5 +382,47 @@ struct SearchRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+
+/// Check on a worker because probing a FUSE path can block. Finder receives the exact row URL.
+@MainActor
+final class RecentFileReveal: ObservableObject {
+    @Published private(set) var feedback: String?
+    @Published private(set) var checking = false
+    private var request = UUID()
+    private let exists: @Sendable (String) -> Bool
+    private let select: (URL) -> Void
+
+    init(exists: @escaping @Sendable (String) -> Bool = { path in
+        var info = stat()
+        return lstat(path, &info) == 0
+    }, select: @escaping (URL) -> Void = { url in
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }) {
+        self.exists = exists
+        self.select = select
+    }
+
+    func reveal(_ file: FileEntry) {
+        let token = UUID()
+        request = token
+        feedback = nil
+        checking = true
+        let path = file.id, probe = exists
+        Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { probe(path) }.value
+            guard let self, self.request == token else { return }
+            self.checking = false
+            if found {
+                self.select(URL(fileURLWithPath: path, isDirectory: false))
+            } else {
+                self.feedback = "\(file.name) moved or was removed."
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard self.request == token else { return }
+                self.feedback = nil
+            }
+        }
     }
 }

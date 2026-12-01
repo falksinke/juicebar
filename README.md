@@ -37,6 +37,21 @@ By default it uses this setup:
 
 The mount point, metadata URL and juicefs path can be changed on the Volume page. The launch agent label and `~/.juicefs` folder are constants in `Core.swift`.
 
+## Clone instantly
+
+Select a file or project in Finder and choose **Clone Instantly**. JuiceBar creates the first available sibling named `<name> clone N` and reveals it. Enable the Finder extension in System Settings. Upload badges can be off.
+
+Agents can use the bundled helper or specify an exact destination with JuiceFS 1.4.2:
+
+```sh
+JuiceBar.app/Contents/Resources/juicebar-clone "$HOME/JuiceFS/my project"
+juicefs clone --preserve "$HOME/JuiceFS/my project" "$HOME/JuiceFS/experiment"
+```
+
+The helper prints the resulting path. It defaults to `~/JuiceFS` and `juicefs` on PATH. Set `JUICEBAR_MOUNT` or `JUICEFS_BINARY` for another setup. Clones have separate metadata and share existing object blocks. Later edits are independent. The preserve flag keeps ownership and mode, including executable bits.
+
+Close writers before cloning a repository. A self-contained checkout keeps its history. The helper rejects a top-level linked worktree, a checkout with linked worktrees, an explicit worktree location or an alternate object store. Inspect nested repositories, submodules, and symlinks before running tools in the copy. Absolute links to Mac-local folders still refer to the original project. A Git fsmonitor daemon belongs to its checkout. For an independent first status without starting one, use `git -c core.fsmonitor=false status` in the clone.
+
 ## Build
 
 Requires macOS 14 or later, the Xcode command line tools and Rust (`brew install rust`). No Xcode project is needed.
@@ -49,7 +64,7 @@ Plain `./build.sh` only builds `JuiceBar.app` in this folder.
 
 The binary also has a few headless modes for development:
 
-- `--render-ui <prefix>` writes PNG previews of the panel and window pages.
+- `--render-ui <prefix>` writes PNG previews of the panel and window pages. Add `--developer-only` for the Developer page, Trash page and health warning banner.
 - `--render-icons <file.png>` renders every menu bar icon state.
 - `--render-volume-icon <dir.iconset>` writes the Finder drive icon (`VolumeIcon.icns`).
 - `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.

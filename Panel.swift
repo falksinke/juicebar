@@ -81,6 +81,7 @@ struct Panel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            DriveWarningBanners(warnings: m.warnings)
             Divider().opacity(0.3)
             if ui.searching {
                 VStack(spacing: 0) {

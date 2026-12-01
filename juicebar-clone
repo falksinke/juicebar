@@ -1,0 +1,26 @@
+#!/bin/sh
+# Print only the finished sibling path on stdout, suitable for command substitution.
+set -eu
+fail() { echo "$*" >&2; exit 1; }
+[ "$#" -eq 1 ] || fail 'Usage: juicebar-clone SOURCE'
+case "$1" in *'
+'*|'') fail 'Choose a path without newlines.' ;; esac
+input=${1%/}
+[ ! -L "$input" ] || fail 'Choose the original item instead of a symlink.'
+src=$(/bin/realpath "$input") || exit 1
+mount=$(/bin/realpath "${JUICEBAR_MOUNT:-$HOME/JuiceFS}") || exit 1
+case "$src/" in "$mount/"|"$mount/.trash/"*|*/.git/*) fail 'Choose a project, folder, or file on the drive.' ;; esac
+case "$src" in "$mount/"*) ;; *) fail 'Source is outside the configured JuiceFS mount.' ;; esac
+[ -f "$src" ] || [ -d "$src" ] || fail 'Choose a regular file or directory.'
+if [ -L "$src/.git" ] || [ -f "$src/.git" ] || [ -e "$src/.git/worktrees" ] ||
+   [ -s "$src/.git/objects/info/alternates" ]; then
+    fail 'This checkout shares Git metadata. Use git worktree add or a separate git clone.'
+fi
+if [ -f "$src/.git/config" ] && /usr/bin/git config --file "$src/.git/config" --get core.worktree >/dev/null; then
+    fail 'This repository has an explicit core.worktree. Use a separate git clone.'
+fi
+i=1
+while [ -e "$src clone $i" ] || [ -L "$src clone $i" ]; do i=$((i + 1)); done
+dst="$src clone $i"
+"${JUICEFS_BINARY:-juicefs}" clone --preserve "$src" "$dst" >&2
+printf '%s\n' "$dst"

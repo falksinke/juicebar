@@ -46,18 +46,30 @@ enum Preview {
             .environment(\.colorScheme, dark ? .dark : .light)
         let r = ImageRenderer(content: content)
         r.scale = 2
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
-        appearance.performAsCurrentDrawingAppearance {
-            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-               let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: path))
-            }
+        if let cg = r.cgImage,
+           let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
         }
     }
 
-    static func renderUI(prefix: String) {
+    static func renderUI(prefix: String, developerOnly: Bool) {
         let up = sampleMonitor(state: .uploading)
         let sm = SettingsModel()
+        let warning = sampleMonitor()
+        warning.warnings.messages = ["Uploads were still queued before sleep. Keep the writeback cache on this Mac until JuiceFS finishes uploading."]
+        write(DriveWarningBanners(warnings: warning.warnings), to: prefix + "-warnings.png", width: 300, dark: false)
+        write(TrashBrowserPage(sample: true).padding(28), to: prefix + "-trash.png", width: 720, dark: false)
+        let developer = VStack(alignment: .leading, spacing: 20) {
+            PageHeader(title: "Developer")
+            LocalFoldersSection(sample: true)
+            OfflineSection(sample: true)
+            GitMaintenanceSection()
+        }
+        if developerOnly {
+            write(developer.padding(28), to: prefix + "-developer.png", width: 720, dark: false)
+            return
+        }
+        write(DeveloperPage(m: up, sm: sm, sample: true).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 300, dark: false)
         write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 300, dark: true)
         write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
@@ -68,7 +80,6 @@ enum Preview {
         write(NetworkPage(m: up, sm: sm).padding(28), to: prefix + "-network.png", width: 720, dark: false)
         write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
         write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
-        write(DeveloperPage(m: up, sm: sm).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
         let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
                     "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
             .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
@@ -119,6 +130,7 @@ nonisolated(unsafe) var _testWatcher: FileWatcher?
 
 @main
 struct JuiceBarApp: App {
+    @NSApplicationDelegateAdaptor(JuiceBarAppDelegate.self) private var delegate
     private static let monitor = Monitor()
     @StateObject private var winUI = WindowUI()
     @StateObject private var sm = SettingsModel()
@@ -185,7 +197,7 @@ struct JuiceBarApp: App {
             exit(0)
         }
         if let i = args.firstIndex(of: "--render-ui"), i + 1 < args.count {
-            MainActor.assumeIsolated { Preview.renderUI(prefix: args[i + 1]) }
+            MainActor.assumeIsolated { Preview.renderUI(prefix: args[i + 1], developerOnly: args.contains("--developer-only")) }
             exit(0)
         }
         // Prints parsed settings and the arguments that would be written (writes nothing).
@@ -233,7 +245,7 @@ struct JuiceBarApp: App {
             _testWatcher = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(0) }
         }
-        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start(); AgentInstructions().sync() }
+        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start(); OfflinePins.shared.start(); AgentInstructions().sync() }
     }
 
     var body: some Scene {
@@ -247,15 +259,19 @@ struct JuiceBarApp: App {
 
         Window("JuiceBar", id: "main") {
             MainWindow(m: monitor, winUI: winUI, sm: sm)
-                .handlesExternalEvents(preferring: ["uploads"], allowing: ["uploads"])
+                .handlesExternalEvents(preferring: ["uploads", "clone", "offline"], allowing: ["uploads", "clone", "offline"])
                 .onOpenURL { url in
-                    guard url == URL(string: "juicebar://uploads") else { return }
+                    guard url == URL(string: "juicebar://uploads") else {
+                        if url.host == "offline" { winUI.query = ""; winUI.page = .developer }
+                        FinderActions.handle(url)
+                        return
+                    }
                     winUI.query = ""
                     winUI.page = .uploads
                     NSApp.activate(ignoringOtherApps: true)
                 }
         }
-        .handlesExternalEvents(matching: ["uploads"])
+        .handlesExternalEvents(matching: ["uploads", "clone", "offline"])
         .defaultSize(width: 960, height: 680)
     }
 }

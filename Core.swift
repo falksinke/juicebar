@@ -125,39 +125,111 @@ struct FileEntry: Identifiable, Sendable {
 }
 
 final class FileWatcher {
-    var onEvents: (([(path: String, flags: UInt32)]) -> Void)?
+    typealias Event = (path: String, flags: UInt32)
+    private final class Handler {
+        let run: ([Event]) -> Void
+        init(_ run: @escaping ([Event]) -> Void) { self.run = run }
+    }
+
+    var onEvents: (([Event]) -> Void)?
     private var stream: FSEventStreamRef?
     /// Events arrive here, off the main thread: stat calls on a FUSE mount are slow.
     let queue = DispatchQueue(label: "juicebar.fsevents", qos: .utility)
 
     func start(path: String) { start(paths: [path]) }
 
-    func start(paths: [String]) {
+    @discardableResult
+    func start(paths: [String]) -> Bool {
+        guard let onEvents else { return false }
+        // Each stream keeps its own callback, including while a previous mount is stopping.
+        let handler = Handler(onEvents)
         var ctx = FSEventStreamContext(
-            version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
-            retain: nil, release: nil, copyDescription: nil)
+            version: 0, info: Unmanaged.passUnretained(handler).toOpaque(),
+            retain: { info in
+                _ = Unmanaged<Handler>.fromOpaque(info!).retain()
+                return info
+            },
+            release: { Unmanaged<Handler>.fromOpaque($0!).release() }, copyDescription: nil)
         let cb: FSEventStreamCallback = { _, info, count, paths, flags, _ in
             guard let info else { return }
-            let w = Unmanaged<FileWatcher>.fromOpaque(info).takeUnretainedValue()
+            let handler = Unmanaged<Handler>.fromOpaque(info).takeUnretainedValue()
             guard let arr = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] else { return }
             var out: [(path: String, flags: UInt32)] = []
             for i in 0..<count { out.append((arr[i], flags[i])) }
-            w.onEvents?(out)
+            handler.run(out)
         }
         let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
-        stream = FSEventStreamCreate(nil, cb, &ctx, paths as CFArray,
-                                     FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, flags)
-        if let stream {
-            FSEventStreamSetDispatchQueue(stream, queue)
-            FSEventStreamStart(stream)
+        stream = withExtendedLifetime(handler) {
+            FSEventStreamCreate(nil, cb, &ctx, paths as CFArray,
+                                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, flags)
         }
+        guard let stream else { return false }
+        FSEventStreamSetDispatchQueue(stream, queue)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            self.stream = nil
+            return false
+        }
+        return true
     }
 
     func stop() {
         guard let stream else { return }
         FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream)
         self.stream = nil
+    }
+}
+
+/// Accessed on the watcher's serial queue. A fixed window also flushes during a sustained copy.
+private final class RecentFileBatch {
+    typealias Event = FileWatcher.Event
+    private let queue: DispatchQueue
+    private let deliver: ([Monitor.Change]) -> Void
+    private var pending: [Event] = []  // newest first
+
+    init(queue: DispatchQueue, deliver: @escaping ([Monitor.Change]) -> Void) {
+        self.queue = queue
+        self.deliver = deliver
+    }
+
+    func add(_ events: [Event]) {
+        let isFile = UInt32(kFSEventStreamEventFlagItemIsFile)
+        let isDir = UInt32(kFSEventStreamEventFlagItemIsDir)
+        let wasEmpty = pending.isEmpty
+        var latest: [Event] = []
+        var seen = Set<String>()
+        for e in events.reversed() where e.flags & isFile != 0 && e.flags & isDir == 0 {
+            guard !(e.path as NSString).lastPathComponent.hasPrefix("._"), seen.insert(e.path).inserted else { continue }
+            latest.append(e)
+            if latest.count == 60 { break }
+        }
+        guard !latest.isEmpty else { return }
+        for e in pending where latest.count < 60 && seen.insert(e.path).inserted { latest.append(e) }
+        pending = latest
+        if wasEmpty { queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.flush() } }
+    }
+
+    private func flush() {
+        let removed = UInt32(kFSEventStreamEventFlagItemRemoved)
+        let replaced = UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed)
+        let now = Date()
+        var changes: [Monitor.Change] = []
+        for e in pending.reversed() {
+            if e.flags & removed != 0 && e.flags & replaced == 0 {
+                changes.append(.remove(e.path))
+                continue
+            }
+            var st = stat()
+            if lstat(e.path, &st) == 0 {
+                changes.append(.upsert(FileEntry(id: e.path, name: (e.path as NSString).lastPathComponent,
+                                                 modified: now, size: Int64(st.st_size))))
+            } else if e.flags & removed != 0 {
+                changes.append(.remove(e.path))
+            }
+        }
+        pending.removeAll(keepingCapacity: true)
+        if !changes.isEmpty { deliver(changes) }
     }
 }
 
@@ -220,14 +292,22 @@ final class Monitor: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        watchRecentFiles()
+    }
+
+    private func watchRecentFiles() {
+        let path = mountPath
         let badgeService = badges
-        watcher.onEvents = { [weak self] events in
-            badgeService?.changed(paths: events.suffix(512).map(\.path))
-            let changes = Monitor.digest(events)
-            guard !changes.isEmpty else { return }
-            Task { @MainActor in self?.merge(changes) }
+        let batch = RecentFileBatch(queue: watcher.queue) { [weak self] changes in
+            DispatchQueue.main.async {
+                if mountPath == path { self?.merge(changes) }
+            }
         }
-        watcher.start(path: mountPath)
+        watcher.onEvents = { events in
+            badgeService?.changed(paths: events.suffix(512).map(\.path))
+            batch.add(events)
+        }
+        watcher.start(path: path)
     }
 
     private var metricsAddr = "127.0.0.1:9567"
@@ -242,40 +322,11 @@ final class Monitor: ObservableObject {
             mountPath = s.mountPoint
             files = []
             watcher.stop()
-            watcher.start(path: mountPath)
+            if timer != nil { watchRecentFiles() }
         }
     }
 
     enum Change: Sendable { case upsert(FileEntry), remove(String) }
-
-    /// Runs on the watcher queue. Keeps only the latest event per path and at most the newest
-    /// `cap` paths, so a bulk copy of thousands of files costs a handful of stat calls.
-    nonisolated static func digest(_ events: [(path: String, flags: UInt32)], cap: Int = 60) -> [Change] {
-        let isFile = UInt32(kFSEventStreamEventFlagItemIsFile)
-        let isDir = UInt32(kFSEventStreamEventFlagItemIsDir)
-        let removed = UInt32(kFSEventStreamEventFlagItemRemoved)
-        var seen = Set<String>()
-        var latest: [(path: String, flags: UInt32)] = []
-        for e in events.reversed() where e.flags & isFile != 0 && e.flags & isDir == 0 {
-            let name = (e.path as NSString).lastPathComponent
-            if name.hasPrefix("._") || !seen.insert(e.path).inserted { continue }
-            latest.append(e)
-            if latest.count >= cap { break }
-        }
-        var out: [Change] = []
-        let now = Date()
-        for e in latest.reversed() {
-            var st = stat()
-            let exists = lstat(e.path, &st) == 0
-            if !exists {
-                if e.flags & removed != 0 { out.append(.remove(e.path)) }
-                continue
-            }
-            out.append(.upsert(FileEntry(id: e.path, name: (e.path as NSString).lastPathComponent,
-                                         modified: now, size: Int64(st.st_size))))
-        }
-        return out
-    }
 
     /// One published update per batch.
     private func merge(_ changes: [Change]) {
@@ -293,7 +344,7 @@ final class Monitor: ObservableObject {
             next.append(f)
             if next.count >= 500 { break }
         }
-        files = next
+        if !fresh.isEmpty || next.count != files.count { files = next }
     }
 
     private var pollInFlight = false

@@ -6,7 +6,8 @@ import Foundation
 /// Slice encoding: https://github.com/juicedata/juicefs/blob/46af7afa9f81/pkg/meta/slice.go
 final class BadgeReader {
     let stagingRoots: [String]
-    private(set) var stagedBlockCount = 0
+    private(set) var stagedKeys = Set<String>()
+    var stagedBlockCount: Int { stagedKeys.count }
     private(set) var unresolvedSliceCount = 0
     private let mountPath: String
     private let dbPath: String
@@ -14,6 +15,7 @@ final class BadgeReader {
     private let subdir: [String]
     private var owners: [UInt64: Set<Int64>] = [:]
     private var retryAfter: [UInt64: Date] = [:]
+    private var ownerRevision: [UInt64: [String]] = [:]
 
     private struct Block {
         let key: String
@@ -28,10 +30,12 @@ final class BadgeReader {
         guard let decoded = raw.removingPercentEncoding, decoded.hasPrefix("/") else {
             throw BadgeMetadata.Failure.invalid
         }
-        let mount = (NSString(string: settings.mountPoint).expandingTildeInPath as NSString).standardizingPath
-        guard mount.hasPrefix("/"), mount != "/" else { throw BadgeMetadata.Failure.invalid }
-        let mountParent = try BadgeMetadata.localPath((mount as NSString).deletingLastPathComponent, outside: mount)
-        mountPath = (mountParent as NSString).appendingPathComponent((mount as NSString).lastPathComponent)
+        let mount = try BadgeMetadata.lexicalPath(settings.mountPoint)
+        let mountParts = mount.split(separator: "/")
+        guard let mountName = mountParts.last else { throw BadgeMetadata.Failure.invalid }
+        let parent = "/" + mountParts.dropLast().joined(separator: "/")
+        let mountParent = try BadgeMetadata.localPath(parent, outside: mount)
+        mountPath = (mountParent == "/" ? "" : mountParent) + "/" + String(mountName)
         dbPath = try BadgeMetadata.localPath(decoded, outside: mountPath)
         let format = try BadgeMetadata(path: dbPath).format()
         volumeID = format.UUID
@@ -41,12 +45,11 @@ final class BadgeReader {
         var roots: [String] = []
         if cache != "memory" {
             for item in cache.split(separator: separator, omittingEmptySubsequences: false) {
-                let expanded = NSString(string: String(item)).expandingTildeInPath
+                let expanded = try BadgeMetadata.lexicalPath(String(item))
                 // Relative roots depend on the daemon's working directory; do not guess.
                 guard expanded.hasPrefix("/"), !expanded.contains("*"), !expanded.contains("?"),
                       !expanded.contains("[") else { throw BadgeMetadata.Failure.invalid }
-                let root = ((expanded as NSString).standardizingPath as NSString)
-                    .appendingPathComponent(volumeID + "/rawstaging")
+                let root = expanded + "/" + volumeID + "/rawstaging"
                 let local = try BadgeMetadata.localPath(root, outside: mountPath)
                 if !roots.contains(local) { roots.append(local) }
             }
@@ -60,18 +63,20 @@ final class BadgeReader {
     /// Call on one serial queue. Access failures throw instead of publishing an empty/synced view.
     func read(recentPaths: [String] = []) throws -> [String: Set<String>] {
         // Always open the real database, even if the staging queue is empty.
-        stagedBlockCount = 0
+        stagedKeys.removeAll(keepingCapacity: true)
         unresolvedSliceCount = 0
         let localDB = try BadgeMetadata.localPath(dbPath, outside: mountPath)
+        let revision = try BadgeMetadata.revision(path: localDB, outside: mountPath)
         let metadata = try BadgeMetadata(path: localDB)
         let format = try metadata.format()
         guard format.UUID == volumeID else { throw BadgeMetadata.Failure.invalid }
         let blocks = try stagedBlocks()
-        stagedBlockCount = blocks.count
+        stagedKeys = Set(blocks.map(\.key))
         let bySlice = Dictionary(grouping: blocks, by: \.slice)
         let ids = Set(bySlice.keys)
         owners = owners.filter { ids.contains($0.key) }
         retryAfter = retryAfter.filter { ids.contains($0.key) }
+        ownerRevision = ownerRevision.filter { ids.contains($0.key) }
         guard !blocks.isEmpty else { return [:] }
 
         var root: Int64 = 1
@@ -95,12 +100,19 @@ final class BadgeReader {
         try metadata.chunks(inodes: candidates) { try collect($0, $1, limiting: ids) }
         let unresolved = ids.subtracting(owners.keys)
         let now = Date()
-        let due = Set(unresolved.filter { retryAfter[$0, default: .distantPast] <= now })
+        let shared = try metadata.sharedSlices(ids)
+        // Hints may find only one reflink owner. Discover all owners for shared slices on a
+        // cold read and after any metadata revision, even if an owner was already found.
+        let changedShared = shared.filter { ownerRevision[$0] != revision }
+        let due = Set(unresolved.filter { retryAfter[$0, default: .distantPast] <= now }).union(changedShared)
         if !due.isEmpty {
             try metadata.chunks(inodes: nil) { try collect($0, $1, limiting: due) }
             // Staging can precede committed metadata. Retry these IDs without rescanning every
             // second; targeted recent paths are still queried on every call, even in this window.
-            for id in due { retryAfter[id] = now.addingTimeInterval(5) }
+            for id in due {
+                retryAfter[id] = now.addingTimeInterval(5)
+                ownerRevision[id] = revision
+            }
         }
         let remaining = ids.subtracting(owners.keys)
         retryAfter = retryAfter.filter { remaining.contains($0.key) }
@@ -135,7 +147,8 @@ final class BadgeReader {
         let manager = FileManager.default
         for configuredRoot in stagingRoots {
             let root = try BadgeMetadata.localPath(configuredRoot, outside: mountPath)
-            let url = URL(fileURLWithPath: root, isDirectory: true)
+            let chunks = try BadgeMetadata.localPath(root + "/chunks", outside: mountPath)
+            let url = URL(fileURLWithPath: chunks, isDirectory: true)
             do {
                 let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                 guard values.isDirectory == true, values.isSymbolicLink != true else { throw BadgeMetadata.Failure.invalid }
@@ -158,7 +171,7 @@ final class BadgeReader {
                 let pieces = file.lastPathComponent.split(separator: "_", omittingEmptySubsequences: false)
                 guard pieces.count == 3, let slice = UInt64(pieces[0]), slice > 0,
                       let index = UInt32(pieces[1]), let size = UInt32(pieces[2]), size > 0 else { continue }
-                let key = String(file.path.dropFirst(root.count + 1))
+                let key = "chunks/" + String(file.path.dropFirst(chunks.count + 1))
                 // The uploader ignores other files and unfinished .tmp writes too.
                 guard key.range(of: #"^chunks/([0-9]+|[0-9a-fA-F]{2})/[0-9]+/[0-9]+_[0-9]+_[0-9]+$"#,
                                 options: .regularExpression) != nil else { continue }

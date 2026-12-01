@@ -103,10 +103,48 @@ final class BadgeMetadata {
         }
     }
 
+    /// v1.4 writes start at refs=1; copy/clone adds refs. Counts include stale records,
+    /// so refs>1 requests complete owner discovery rather than assuming a file count.
+    func sharedSlices(_ ids: Set<UInt64>) throws -> Set<UInt64> {
+        var shared: Set<UInt64> = []
+        for id in ids {
+            try rows("SELECT refs FROM jfs_chunk_ref WHERE chunkid = ?", integer: Int64(bitPattern: id)) { statement in
+                if sqlite3_column_int64(statement, 0) > 1 { shared.insert(id) }
+            }
+        }
+        return shared
+    }
+
+    /// Cheap metadata revision, captured before opening a read snapshot. Upload queue drainage
+    /// alone does not change it; shared slices rescan when DB/WAL metadata changes.
+    static func revision(path: String, outside mount: String) throws -> [String] {
+        var result: [String] = []
+        for suffix in ["", "-wal"] {
+            let local = try localPath(path + suffix, outside: mount)
+            var info = stat()
+            if lstat(local, &info) != 0 {
+                guard suffix == "-wal", errno == ENOENT else { throw Failure.unavailable }
+                result.append("missing"); continue
+            }
+            result += [String(info.st_ino), String(info.st_size), String(info.st_mtimespec.tv_sec), String(info.st_mtimespec.tv_nsec)]
+        }
+        return result
+    }
+
+    /// Pure string handling only. Reject .. before IO rather than collapsing across symlinks.
+    static func lexicalPath(_ input: String) throws -> String {
+        let expanded: String
+        if input == "~" || input.hasPrefix("~/") { expanded = NSHomeDirectory() + String(input.dropFirst()) }
+        else { expanded = input }
+        let components = expanded.split(separator: "/").filter { $0 != "." }
+        guard expanded.hasPrefix("/"), !expanded.contains("\0"), !components.contains("..") else { throw Failure.invalid }
+        return "/" + components.joined(separator: "/")
+    }
+
     /// Resolve local symlinks one prefix at a time. Never stat/read a prefix inside the mount.
     /// A missing suffix is allowed (SQLite and the cache enumerator handle its absence).
     static func localPath(_ input: String, outside mount: String) throws -> String {
-        var pending = (input as NSString).standardizingPath.split(separator: "/").map(String.init)
+        var pending = try lexicalPath(input).split(separator: "/").map(String.init)
         var resolved = ""
         var links = 0
         while !pending.isEmpty {
@@ -126,9 +164,8 @@ final class BadgeMetadata {
                 guard size >= 0, size < buffer.count - 1 else { throw Failure.unavailable }
                 let target = String(decoding: buffer.prefix(size).map { UInt8(bitPattern: $0) }, as: UTF8.self)
                 let absolute = target.hasPrefix("/") ? target : resolved + "/" + target
-                let replacement = ((absolute as NSString).standardizingPath as NSString)
-                    .appendingPathComponent(pending.joined(separator: "/"))
-                pending = replacement.split(separator: "/").map(String.init)
+                let replacement = try lexicalPath(absolute)
+                pending = replacement.split(separator: "/").map(String.init) + pending
                 resolved = ""
             } else { resolved = next }
         }

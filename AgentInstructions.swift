@@ -158,7 +158,7 @@ final class AgentInstructions: ObservableObject {
 
     - Every file operation is slower than on the local SSD, and every new file becomes an upload. Many tiny, short-lived files are the worst case.
     - Only this Mac uses the volume, so files don't change underneath you.
-    - git repos here have git's fsmonitor turned on, so `git status` is fast after its first run. Creating a worktree or a clone with thousands of files is still slow; for a full copy of a project, prefer `juicefs clone <src> <dst>`, which copies only metadata and finishes in seconds.
+    - git repos here have git's fsmonitor turned on, so `git status` is fast after its first run. Creating a worktree or a clone with thousands of files is still slow. For a full copy of a project, run `/Applications/JuiceBar.app/Contents/Resources/juicebar-clone <project>`: it copies only metadata, finishes in seconds and prints the new path (a sibling named `<project> clone N`). It refuses checkouts that share git metadata, such as linked worktrees.
 
     ### Where to put files
 
@@ -170,5 +170,13 @@ final class AgentInstructions: ObservableObject {
 
     - Dependency and build folders (`node_modules`, `.venv`, `target`, `.next`, `__pycache__`, `DerivedData` and similar) contain tens of thousands of small files, which are slow here and all get uploaded. Don't create them where the task doesn't need them, and don't reinstall dependencies that are already present.
     - Don't download things the task doesn't need: no extra model weights, datasets, SDKs or caches "just in case". Install only what you use, and remove what you added once the task is done.
+
+    ### Per-project settings (JuiceBar)
+
+    The user's menu bar app JuiceBar has per-project settings. You can't change them from the command line; suggest them to the user when they fit the project, and don't ask for them otherwise.
+
+    - **Keep folders on this Mac** (JuiceBar › Settings › Developer): moves a project's rebuildable build folders (for example `target`, `.next`, `.turbo`, `DerivedData`, `.build`) to the local SSD and leaves a link in the project, so they never upload. Not for `node_modules` or `.venv`: npm and Python replace or depend on those paths. Suggest it for projects you build often.
+    - **Make Available Offline** (Finder right-click, or the Developer page): keeps a whole project in the local cache. Only suggest it for small projects the user works in daily or needs without internet; it takes local disk space.
+    - **Recently deleted files** stay in the drive's trash for 1 day; JuiceBar's Trash page can recover them.
     """
 }

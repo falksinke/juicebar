@@ -1,6 +1,7 @@
 import Foundation
 import SQLite3
 import AppKit
+import os
 
 /// One search hit: a path relative to the mount point.
 struct SearchHit: Identifiable, Equatable, Sendable {
@@ -30,9 +31,12 @@ final class FileSearch: ObservableObject {
     private nonisolated(unsafe) var index: OpaquePointer?
     private nonisolated(unsafe) var paths: [String] = []
     private nonisolated(unsafe) var folders: Set<UInt32> = []
+    private nonisolated let queryGeneration = OSAllocatedUnfairLock(initialState: 0)
     private var loadedStamp: Date?
     private var checkedAt = Date.distantPast
-    private var generation = 0
+    private var rebuilding = false
+    // nil means no pending refresh; true preserves a forced request.
+    private var pendingRefresh: Bool?
 
     /// Folders whose contents are left out: they bury real results under thousands of files.
     nonisolated static let skipped: Set<String> = ["node_modules", ".git", ".next", ".venv", "__pycache__", ".DS_Store"]
@@ -50,9 +54,18 @@ final class FileSearch: ObservableObject {
         }.max()
     }
 
-    /// Reloads the names if the database changed since the last load (checked at most every 5 s).
+    /// Reloads changed names, throttling ordinary checks between rebuilds to once every 5 s.
     func refresh(force: Bool = false) {
-        guard force || Date().timeIntervalSince(checkedAt) > 5, !loading else { return }
+        if rebuilding {
+            pendingRefresh = (pendingRefresh ?? false) || force
+            return
+        }
+        guard force || Date().timeIntervalSince(checkedAt) > 5 else { return }
+        refreshNow(force: force)
+    }
+
+    /// Performs an already-admitted refresh, including a coalesced request after a rebuild.
+    private func refreshNow(force: Bool) {
         checkedAt = Date()
         guard let db = dbPath else {
             unavailable = "Searching all files needs SQLite metadata."
@@ -60,6 +73,7 @@ final class FileSearch: ObservableObject {
         }
         let s = stamp(db)
         guard force || s != loadedStamp else { return }
+        rebuilding = true
         loading = indexed == 0
         queue.async { [self] in
             let started = Date()
@@ -80,7 +94,14 @@ final class FileSearch: ObservableObject {
             NSLog("JuiceBar search: indexed %d paths in %.0f ms", count, Date().timeIntervalSince(started) * 1000)
             DispatchQueue.main.async { [self] in
                 loadedStamp = s; indexed = count; loading = false; unavailable = nil
-                if !lastQuery.isEmpty { search(lastQuery) }
+                rebuilding = false
+                let pending = pendingRefresh
+                pendingRefresh = nil
+                if let pending { refreshNow(force: pending) }
+                if !rebuilding && !lastQuery.isEmpty {
+                    let gen = queryGeneration.withLock { $0 }
+                    submitSearch(lastQuery, generation: gen)
+                }
             }
         }
     }
@@ -90,12 +111,19 @@ final class FileSearch: ObservableObject {
     func search(_ raw: String) {
         let q = raw.trimmingCharacters(in: .whitespaces)
         lastQuery = q
-        generation += 1
-        let gen = generation
+        let gen = queryGeneration.withLock { generation in
+            generation += 1
+            return generation
+        }
         guard !q.isEmpty else { hits = []; total = 0; selected = 0; return }
         refresh()
+        guard !rebuilding else { return }
+        submitSearch(q, generation: gen)
+    }
+
+    private func submitSearch(_ q: String, generation gen: Int) {
         queue.async { [self] in
-            guard let index else { return }
+            guard queryGeneration.withLock({ $0 == gen }), let index else { return }
             let limit = 60
             var items = [UInt32](repeating: 0, count: limit)
             var scores = [UInt32](repeating: 0, count: limit)
@@ -105,7 +133,7 @@ final class FileSearch: ObservableObject {
                 SearchHit(id: items[k], path: paths[Int(items[k])], isFolder: folders.contains(items[k]))
             }
             DispatchQueue.main.async { [self] in
-                guard gen == generation else { return }
+                guard queryGeneration.withLock({ $0 == gen }) else { return }
                 if found.map(\.id) != hits.map(\.id) { selected = 0 }
                 hits = found; total = Int(count)
             }

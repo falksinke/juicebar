@@ -41,9 +41,9 @@ struct SearchFilterChips: View {
                 Button { remove(token) } label: {
                     HStack(spacing: 3.5) {
                         Text(token.raw)
-                        Image(systemName: "xmark").font(.app(size: 6, weight: .semibold))
+                        Image(systemName: "xmark").font(.app(size: 7, weight: .semibold))
                     }
-                    .font(.app(size: 7.5)).padding(.horizontal, 5).padding(.vertical, 2.5)
+                    .font(.app(size: 8.5)).padding(.horizontal, 5.5).padding(.vertical, 2.5)
                     .background(Capsule().fill(Color.primary.opacity(0.07)))
                 }
                 .buttonStyle(.plain).help("Remove \(token.raw) filter")

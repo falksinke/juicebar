@@ -6,7 +6,7 @@ struct DriveSafetyFacts: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             let facts = warnings.safetyFacts(at: Date())
-            HStack(alignment: .top, spacing: 7) {
+            HStack(alignment: .top, spacing: 7.5) {
                 fact("Waiting to upload", facts.waiting, Explain.waitingToUpload)
                 fact("Metadata backup", facts.backup, Explain.metadataBackup)
             }
@@ -21,7 +21,7 @@ struct DriveSafetyFacts: View {
             }
             Text(value).monospacedDigit()
         }
-        .font(.app(size: 8.5))
+        .font(.app(size: 9.5))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

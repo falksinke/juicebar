@@ -115,8 +115,8 @@ enum Preview {
     }
 
     private static func renderPanelAndSearch(prefix: String, monitor up: Monitor) {
-        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 246, dark: false)
-        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 246, dark: true)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 285, dark: false)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 285, dark: true)
         let steady = sampleMonitor(state: .uploading)
         steady.batch = BatchCheck.stable()
         write(Panel(m: steady, winUI: WindowUI()), to: prefix + "-panel-eta.png", width: 300, dark: false)

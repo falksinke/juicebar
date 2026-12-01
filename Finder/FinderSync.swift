@@ -249,7 +249,7 @@ final class FinderSync: FIFinderSync {
     /// Native-looking badge: a white disc with a hairline grey ring and a grey SF Symbol,
     /// in the spirit of Finder's own iCloud status icons.
     private static func draw(_ state: BadgeState) {
-        let disc = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 15, height: 15))
+        let disc = NSBezierPath(ovalIn: NSRect(x: 0.75, y: 0.75, width: 16.5, height: 16.5))
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
@@ -266,7 +266,7 @@ final class FinderSync: FIFinderSync {
         case .pending: name = "clock"
         case .uploading: name = "arrow.up"
         }
-        let config = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .bold)
+        let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 0.45, alpha: 1)]))
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(config) else { return }

@@ -4,7 +4,7 @@ import Charts
 
 final class WindowUI: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
-        case overview = "Overview", uploads = "Uploads", volume = "Volume"
+        case overview = "Overview", uploads = "Uploads", cost = "Cost", volume = "Volume"
         case cache = "Cache", network = "Network", metadata = "Metadata"
         case general = "General", developer = "Developer", advanced = "Advanced", about = "About"
         var id: String { rawValue }
@@ -12,6 +12,7 @@ final class WindowUI: ObservableObject {
             switch self {
             case .overview: return "gauge.with.dots.needle.33percent"
             case .uploads: return "arrow.up.circle"
+            case .cost: return "dollarsign.circle"
             case .volume: return "externaldrive"
             case .metadata: return "list.bullet.rectangle"
             case .cache: return "internaldrive"
@@ -26,6 +27,7 @@ final class WindowUI: ObservableObject {
             switch self {
             case .overview: return "status stored uploaded downloaded throughput chart"
             case .uploads: return "files queued synced recent"
+            case .cost: return "billing price estimate history amazon s3 requests transfer"
             case .volume: return "metadata url mount point location juicefs program subdir read-only bucket storage block compression trash"
             case .metadata: return "backup attribute entry cache open atime background jobs index"
             case .cache: return "cache size disk free buffer prefetch read location eviction expire checksum"
@@ -41,7 +43,7 @@ final class WindowUI: ObservableObject {
     @Published var query = ""
 
     static let sections: [(String, [Page])] = [
-        ("JuiceFS", [.overview, .uploads, .volume]),
+        ("JuiceFS", [.overview, .uploads, .cost, .volume]),
         ("Storage", [.cache, .network, .metadata]),
         ("System", [.general, .developer, .advanced, .about]),
     ]
@@ -96,9 +98,13 @@ struct Tile: View {
     let label: String
     let value: String
     var sub: String? = nil
+    var info: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+                if let info { InfoButton(text: info, title: label) }
+            }
             Text(value).font(.system(size: 18, weight: .medium)).monospacedDigit()
                 .contentTransition(.numericText())
                 .animation(Motion.quick, value: value)
@@ -354,6 +360,7 @@ struct PageContent: View {
         switch page {
         case .overview: OverviewPage(m: m)
         case .uploads: UploadsPage(m: m)
+        case .cost: S3CostPage(model: m.s3Cost)
         case .volume: VolumePage(m: m, sm: sm)
         case .cache: CachePage(m: m, sm: sm)
         case .network: NetworkPage(m: m, sm: sm)

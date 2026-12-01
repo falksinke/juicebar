@@ -569,8 +569,8 @@ struct MainWindow: View {
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     PageContent(page: winUI.page, m: m, sm: sm)
-                        .padding(.vertical, 28).padding(.leading, 44).padding(.trailing, 32)
-                        .frame(maxWidth: 780, alignment: .leading)
+                        .padding(.vertical, 40).padding(.leading, 80).padding(.trailing, 48)
+                        .frame(maxWidth: 840, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .id(winUI.page)
                         .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)),

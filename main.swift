@@ -16,6 +16,11 @@ enum Preview {
             snap.stagingBytes = 90_000_000; snap.stagingBlocks = 22; snap.uploading = 6
         }
         if state == .error { snap.errors = 3 } else { snap.errors = 1 }
+        snap.measured = [.put, .get, .blocks, .stagedBytes, .uploading, .objectErrors, .stagingErrors]
+        snap.processStart = 100
+        var previous = snap
+        if state == .error { previous.errors -= 1 }
+        mon.newUploadError = snap.hasNewErrors(since: previous)
         mon.snap = snap
         mon.upRate = state == .uploading ? 3_400_000 : 0
         mon.batchDone = 60_000_000; mon.batchTotal = state == .idle ? 0 : 150_000_000
@@ -54,6 +59,15 @@ enum Preview {
 
     static func renderUI(prefix: String, developerOnly: Bool) {
         let up = sampleMonitor(state: .uploading)
+        var baseline = up.snap
+        baseline.errors = 12
+        var next = baseline
+        next.errors += 1
+        precondition(!baseline.hasNewErrors(since: nil) && !baseline.hasNewErrors(since: baseline))
+        precondition(next.hasNewErrors(since: baseline))
+        next.processStart = 101
+        precondition(!next.hasNewErrors(since: baseline))
+        print("Retry state: baseline, unchanged counter, new error and remount passed")
         let sm = SettingsModel()
         let warning = sampleMonitor()
         warning.warnings.messages = ["Uploads were still queued before sleep. Keep the writeback cache on this Mac until JuiceFS finishes uploading."]

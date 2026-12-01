@@ -11,11 +11,14 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 - **Window.** Overview tiles and a throughput chart, a full list of recent uploads, and settings in a sidebar layout.
 - **Full mount configuration.** Every useful `juicefs mount` option has a control: cache size, location, eviction and expiry; upload and download parallelism, limits, delays and timeouts; writeback; metadata backup interval and caching; subfolder and read-only mounts; Finder options such as hiding `._` files. Unknown flags are kept, and an Advanced page shows the exact command. Changes are saved to the launch agent and applied by restarting the mount.
 - **Start-up and mounting.** Mount, unmount and restart buttons; open JuiceBar at login; mount at login; restart the mount automatically if it stops. With no launch agent yet, enter a metadata URL and mount point and choose Create & Mount.
+- **Search every file.** The panel's search box fuzzy-matches the names of all files on the volume (type `dag18beg` to find `dag-018-begrippen.json`), using [nucleo](https://github.com/helix-editor/nucleo), the matcher from the Helix editor. Click a result to open it; the arrow reveals it in Finder. `node_modules`, `.git` and similar folders are left out.
 - **Light, dark or system appearance.**
 
 ![Overview](screenshots/overview.png)
 
 ## How it works
+
+File search reads names straight from JuiceFS's SQLite metadata (the `jfs_edge` table, opened read-only), so nothing is crawled through the mount. The matching runs in a small Rust library in `search/`, called from Swift through a C header.
 
 JuiceBar reads the Prometheus metrics that `juicefs mount` serves on `127.0.0.1:9567/metrics` every two seconds. It watches the mount point with FSEvents to list recently written files. Mount control goes through `launchctl` and a launch agent that runs `juicefs mount`.
 
@@ -31,7 +34,7 @@ The mount point, metadata URL and juicefs path can be changed on the Volume page
 
 ## Build
 
-Requires macOS 14 or later and the Xcode command line tools. No Xcode project is needed.
+Requires macOS 14 or later, the Xcode command line tools and Rust (`brew install rust`). No Xcode project is needed.
 
 ```sh
 ./build.sh
@@ -43,4 +46,5 @@ The binary also has a few headless modes for development:
 - `--render-ui <prefix>` writes PNG previews of the panel and window pages.
 - `--render-icons <file.png>` renders every menu bar icon state.
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.
+- `--search-test [query]` times loading the file index and a few searches.
 - `--watch-test` prints file events on the mount for 12 seconds.

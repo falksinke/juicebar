@@ -70,6 +70,12 @@ enum Preview {
         write(NetworkPage(m: up, sm: sm).padding(28), to: prefix + "-network.png", width: 720, dark: false)
         write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
         write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
+        let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
+                    "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
+            .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
+        let rows = VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, open: {}, reveal: {}) } }.padding(8)
+        write(rows, to: prefix + "-search.png", width: 280, dark: false)
+        write(rows, to: prefix + "-search-dark.png", width: 280, dark: true)
     }
 
     static func renderIcons(path: String) {
@@ -140,6 +146,29 @@ struct JuiceBarApp: App {
             let t = MountSettings.parse(["/bin/juicefs", "mount", "redis://h/1", "/mnt", "--writeback", "--cache-size=2048",
                                          "-o", "noappledouble,volname=Juice", "--foo", "bar", "--baz", "--backup-meta", "24h"])
             print("test:     \(t.arguments().joined(separator: " "))")
+            exit(0)
+        }
+        // Times loading every path from the metadata database and a few fuzzy queries.
+        if let i = args.firstIndex(of: "--search-test") {
+            let meta = MountSettings.load().metaURL
+            let db = String(meta.dropFirst("sqlite3://".count))
+            var t = Date()
+            let rows = FileSearch.readPaths(db)
+            print(String(format: "read %d paths in %.0f ms", rows.count, Date().timeIntervalSince(t) * 1000))
+            t = Date()
+            var buf = Data()
+            for r in rows { buf.append(contentsOf: Array(r.path.utf8)); buf.append(10) }
+            let idx = buf.withUnsafeBytes { js_index_new($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            print(String(format: "built index of %d in %.0f ms", js_index_len(idx), Date().timeIntervalSince(t) * 1000))
+            let queries = args.count > i + 1 ? [args[i + 1]] : ["begrippen", "dag18beg", "readme", "acad/lead/json", "zzqx"]
+            for q in queries {
+                var items = [UInt32](repeating: 0, count: 5), scores = items, total: UInt32 = 0
+                t = Date()
+                let n = Int(js_search(idx, q, 5, &items, &scores, &total))
+                print(String(format: "\n%@: %d matches in %.1f ms", q, total, Date().timeIntervalSince(t) * 1000))
+                for k in 0..<n { print("  \(scores[k])  \(rows[Int(items[k])].path)") }
+            }
+            js_index_free(idx)
             exit(0)
         }
         // Prints file events on the mount for 12s.

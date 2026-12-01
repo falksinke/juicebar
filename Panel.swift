@@ -30,6 +30,7 @@ struct Panel: View {
     @ObservedObject var m: Monitor
     @ObservedObject var winUI: WindowUI
     @StateObject private var ui = PanelUI()
+    @StateObject private var finder = FileSearch()
     @Environment(\.openWindow) private var openWindow
 
     private func open(_ page: WindowUI.Page) {
@@ -38,10 +39,8 @@ struct Panel: View {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private var shown: [FileEntry] {
-        let q = ui.query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? m.files : m.files.filter { $0.name.lowercased().contains(q) }
-    }
+    private var shown: [FileEntry] { m.files }
+    private var hasQuery: Bool { ui.searching && !ui.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var showsBar: Bool { m.state == .uploading || m.state == .error }
 
@@ -51,26 +50,69 @@ struct Panel: View {
             Divider().opacity(0.3)
             if ui.searching {
                 VStack(spacing: 0) {
-                    TextField("Search recent files", text: $ui.query)
+                    TextField("Search all files", text: $ui.query)
                         .textFieldStyle(.roundedBorder).controlSize(.small)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .onSubmit { if let h = finder.hits.first { finder.open(h) } }
+                        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
+                    Text(searchStatus)
+                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .contentTransition(.numericText())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 18).padding(.bottom, 6)
                     Divider().opacity(0.3)
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            Text(m.sectionTitle)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .contentTransition(.opacity)
-                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
-            driveCard
-            if !shown.isEmpty && m.snap.reachable { fileList }
+            if hasQuery {
+                results.transition(.opacity)
+            } else {
+                Group {
+                    Text(m.sectionTitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
+                        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
+                    driveCard
+                    if !shown.isEmpty && m.snap.reachable { fileList }
+                }
+                .transition(.opacity)
+            }
             Divider().opacity(0.3)
             footer
         }
         .frame(width: 280)
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
+        .animation(Motion.smooth, value: hasQuery)
+        .onChange(of: ui.query) { _, q in finder.search(q) }
+        .onChange(of: ui.searching) { _, on in if on { finder.refresh(force: finder.indexed == 0) } }
+    }
+
+    private var searchStatus: String {
+        if let u = finder.unavailable { return u }
+        if finder.loading { return "Indexing files…" }
+        let files = "\(finder.indexed.formatted()) files"
+        return hasQuery ? "\(finder.total.formatted()) matches in \(files)" : "Fuzzy search across \(files)"
+    }
+
+    private var results: some View {
+        Group {
+            if finder.hits.isEmpty {
+                Text(finder.loading ? "Indexing…" : "No matches")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 18)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(finder.hits) { h in
+                            SearchRow(hit: h, open: { finder.open(h) }, reveal: { finder.reveal(h) })
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                }
+                .frame(height: min(CGFloat(finder.hits.count) * 40 + 12, 340))
+            }
+        }
     }
 
     private var header: some View {
@@ -92,7 +134,7 @@ struct Panel: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(IconButtonStyle())
-            .help(ui.searching ? "Close search" : "Search recent files")
+            .help(ui.searching ? "Close search" : "Search all files")
             Button { open(.general) } label: {
                 Image(systemName: "gearshape").font(.system(size: 12))
             }
@@ -105,14 +147,16 @@ struct Panel: View {
     private var driveCard: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
+                Button { NSWorkspace.shared.open(URL(fileURLWithPath: mountPath)) } label: {
+                    Image(systemName: m.snap.reachable ? "folder" : "externaldrive.badge.xmark")
+                        .font(.system(size: 13))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(FolderButtonStyle())
+                .disabled(!m.snap.reachable)
+                .help(m.snap.reachable ? "Open myspace in Finder" : "Not mounted")
                 Button { open(.overview) } label: {
                     HStack(spacing: 10) {
-                        ZStack {
-                            Circle().fill(Color.primary.opacity(0.07)).frame(width: 30, height: 30)
-                            Image(systemName: m.snap.reachable ? "folder" : "externaldrive.badge.xmark")
-                                .font(.system(size: 13)).foregroundStyle(.secondary)
-                                .contentTransition(.symbolEffect(.replace))
-                        }
                         VStack(alignment: .leading, spacing: 1) {
                             Text("myspace").font(.system(size: 13))
                             Text(m.driveDetail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -178,5 +222,80 @@ struct Panel: View {
                 .buttonStyle(TextLinkStyle()).font(.system(size: 11))
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
+    }
+}
+
+/// The round folder badge on the drive card: tinted on hover, pressed in on click.
+struct FolderButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { FolderButtonBody(configuration: configuration) }
+}
+
+private struct FolderButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @StateObject private var h = HoverBox()
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        configuration.label
+            .foregroundStyle(h.on && enabled ? .primary : .secondary)
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.16 : h.on && enabled ? 0.12 : 0.07)))
+            .scaleEffect(configuration.isPressed && !Motion.reduce ? 0.88 : h.on && enabled && !Motion.reduce ? 1.06 : 1)
+            .contentShape(Circle())
+            .onHover { v in withAnimation(Motion.hover) { h.on = v } }
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// One search result: name with its folder underneath. Click opens; the arrow reveals it in Finder.
+struct SearchRow: View {
+    let hit: SearchHit
+    let open: () -> Void
+    let reveal: () -> Void
+    @StateObject private var h = HoverBox()
+
+    private var symbol: String {
+        if hit.isFolder { return "folder" }
+        switch (hit.name as NSString).pathExtension.lowercased() {
+        case "png", "jpg", "jpeg", "gif", "heic", "webp", "svg": return "photo"
+        case "mp4", "mov", "m4v": return "film"
+        case "mp3", "wav", "m4a": return "waveform"
+        case "pdf": return "doc.richtext"
+        case "json", "js", "ts", "tsx", "jsx", "swift", "py", "rs", "go", "html", "css", "sh", "yml", "yaml", "toml":
+            return "chevron.left.forwardslash.chevron.right"
+        case "zip", "gz", "tar", "7z": return "doc.zipper"
+        default: return "doc"
+        }
+    }
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(hit.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                    Text(hit.folder.isEmpty ? "myspace" : hit.folder)
+                        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+                Spacer(minLength: 4)
+                Button(action: reveal) {
+                    Image(systemName: "arrow.up.forward.app").font(.system(size: 11))
+                }
+                .buttonStyle(IconButtonStyle(size: 22))
+                .help("Show in Finder")
+                .opacity(h.on ? 1 : 0)
+            }
+            .frame(height: 34)
+        }
+        .buttonStyle(RowButtonStyle(radius: 6, inset: 6))
+        .onHover { v in withAnimation(Motion.hover) { h.on = v } }
+        .contextMenu {
+            Button("Open", action: open)
+            Button("Show in Finder", action: reveal)
+            Button("Copy Path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(hit.url.path, forType: .string)
+            }
+        }
+        .padding(.vertical, 1)
     }
 }

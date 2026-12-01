@@ -80,14 +80,16 @@ final class FileSearch: ObservableObject {
             let result = Self.readPaths(db)
             var hasFolder = Set<UInt32>()
             var buffer = Data()
+            var folderFlags: [UInt8] = []
             var list: [String] = []
             list.reserveCapacity(result.count)
             for (i, e) in result.enumerated() {
                 list.append(e.path)
+                folderFlags.append(e.folder ? 1 : 0)
                 if e.folder { hasFolder.insert(UInt32(i)) }
-                buffer.append(contentsOf: Array(e.path.utf8)); buffer.append(10)
+                buffer.append(contentsOf: Array(e.path.utf8)); buffer.append(0)
             }
-            let new = buffer.withUnsafeBytes { js_index_new($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            let new = buffer.withUnsafeBytes { js_index_new($0.bindMemory(to: UInt8.self).baseAddress, $0.count, folderFlags, folderFlags.count) }
             if let old = index { js_index_free(old) }
             index = new; paths = list; folders = hasFolder
             let count = list.count
@@ -109,7 +111,7 @@ final class FileSearch: ObservableObject {
     private var lastQuery = ""
 
     func search(_ raw: String) {
-        let q = raw.trimmingCharacters(in: .whitespaces)
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         lastQuery = q
         let gen = queryGeneration.withLock { generation in
             generation += 1
@@ -128,7 +130,9 @@ final class FileSearch: ObservableObject {
             var items = [UInt32](repeating: 0, count: limit)
             var scores = [UInt32](repeating: 0, count: limit)
             var count: UInt32 = 0
-            let n = Int(js_search(index, q, UInt32(limit), &items, &scores, &count))
+            let query = SearchQuery(q)
+            let n = Int(js_search(index, query.text, query.folders, query.extensions,
+                                  UInt32(limit), &items, &scores, &count))
             let found = (0..<n).map { k in
                 SearchHit(id: items[k], path: paths[Int(items[k])], isFolder: folders.contains(items[k]))
             }
@@ -158,7 +162,7 @@ final class FileSearch: ObservableObject {
             let len = Int(sqlite3_column_bytes(stmt, 1))
             guard let raw = sqlite3_column_blob(stmt, 1), len > 0 else { continue }
             let name = String(decoding: UnsafeRawBufferPointer(start: raw, count: len), as: UTF8.self)
-            if name.contains("\n") || name.hasPrefix("._") { continue }
+            if name.hasPrefix("._") { continue }
             let inode = sqlite3_column_int64(stmt, 2)
             if edges[inode] == nil { order.append(inode) }
             edges[inode] = Edge(parent: parent, name: name, folder: sqlite3_column_int(stmt, 3) == 2)

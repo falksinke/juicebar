@@ -41,14 +41,6 @@ struct SyncedCheck: View {
     }
 }
 
-final class PanelUI: ObservableObject {
-    @Published var searching = false
-    @Published var query = ""
-    /// The panel's window, so the key monitor ignores keys typed in other windows.
-    weak var window: NSWindow?
-    var keyMonitor: Any?
-}
-
 /// Lightens the menu bar window in light mode: about 22% white turns its #8C8C8C grey into #A6A6A6.
 struct PanelTint: View {
     @Environment(\.colorScheme) private var scheme
@@ -99,6 +91,7 @@ struct Panel: View {
     @ObservedObject var m: Monitor
     @ObservedObject var winUI: WindowUI
     @StateObject private var ui = PanelUI()
+    @StateObject private var recentReveal = RecentFileReveal()
     @StateObject private var finder = FileSearch()
     @Environment(\.openWindow) private var openWindow
 
@@ -120,14 +113,13 @@ struct Panel: View {
             Divider().opacity(0.3)
             if ui.searching {
                 VStack(spacing: 0) {
-                    TextField("Search all files", text: $ui.query)
-                        .textFieldStyle(.roundedBorder).controlSize(.small)
-                        .onSubmit { if let h = finder.selectedHit { finder.open(h) } }
+                    PanelSearchField(ui: ui).frame(height: 19)
                         .padding(.horizontal, 15.5).padding(.top, 8.5).padding(.bottom, 5)
+                    filterChips
                     HStack {
                         Text(searchStatus).contentTransition(.numericText())
                         Spacer(minLength: 5)
-                        if hasQuery && !finder.hits.isEmpty { Text("↩ open  ⌘↩ show") }
+                        if hasQuery && !finder.hits.isEmpty { Text("↩ open  ⌘Y preview") }
                     }
                     .font(.app(size: 7.5)).foregroundStyle(.tertiary).lineLimit(1)
                     .padding(.horizontal, 18.5).padding(.bottom, 7)
@@ -158,31 +150,50 @@ struct Panel: View {
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
         .animation(Motion.smooth, value: hasQuery)
-        .background(WindowReader { [ui] w in ui.window = w; PanelShape.round(w) })
+        .background {
+            if !CommandLine.arguments.contains("--render-ui") {
+                WindowReader { [ui] w in ui.window = w; ui.preview.attach(to: w); PanelShape.round(w) }
+            }
+        }
         .onChange(of: ui.query) { _, q in finder.search(q) }
         .onChange(of: ui.searching) { _, on in
-            if on { finder.refresh(force: finder.indexed == 0); watchKeys() } else { stopKeys() }
+            if on { finder.refresh(force: finder.indexed == 0) }
         }
-        .onAppear { if ui.searching { watchKeys() } }
+        .onAppear { watchKeys() }
         .onDisappear { stopKeys() }
     }
 
-    /// ↑ and ↓ move the selection, ↩ opens it, ⌘↩ shows it in Finder.
+    /// The local monitor only routes keys originating in this panel's window.
     private func watchKeys() {
         guard ui.keyMonitor == nil else { return }
         ui.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [ui, finder] e in
-            guard ui.searching, e.window != nil, e.window === ui.window else { return e }
-            let code = e.keyCode, command = e.modifierFlags.contains(.command)
+            guard e.window != nil, e.window === ui.window else { return e }
+            if MainActor.assumeIsolated({ ui.bufferPendingInput(e) }) { return nil }
             let handled = MainActor.assumeIsolated { () -> Bool in
-                switch code {
-                case 125: finder.move(1); return true                 // down
-                case 126: finder.move(-1); return true                // up
-                case 36, 76:                                          // return, enter
-                    guard let h = finder.selectedHit else { return false }
-                    if command { finder.reveal(h) } else { finder.open(h) }
-                    return true
-                default: return false
+                let flags = e.modifierFlags
+                let action = PanelSearchKey.route(code: e.keyCode, characters: e.charactersIgnoringModifiers ?? "",
+                    command: flags.contains(.command), control: flags.contains(.control),
+                    option: flags.contains(.option), shift: flags.contains(.shift),
+                    searching: ui.searching, composing: ui.composing,
+                    editing: ui.window?.firstResponder is NSTextView, resultsFocused: ui.resultsFocused)
+                switch action {
+                case .focus: ui.beginSearch()
+                case .close: if !ui.preview.close() { ui.endSearch() }
+                case .preview:
+                    guard let hit = finder.selectedHit else { return false }
+                    ui.preview.show(hit, from: ui.window)
+                case .move(let delta): finder.move(delta)
+                case .open(let reveal):
+                    guard let hit = finder.selectedHit else { return false }
+                    if reveal { finder.reveal(hit) } else { finder.open(hit) }
+                case .results:
+                    guard !finder.hits.isEmpty, let target = ui.resultFocus else { return false }
+                    ui.window?.makeFirstResponder(target)
+                case .editor: ui.beginSearch()
+                case .type: ui.beginSearch(typing: e)
+                case .none: return false
                 }
+                return true
             }
             return handled ? nil : e
         }
@@ -190,6 +201,19 @@ struct Panel: View {
 
     private func stopKeys() {
         if let k = ui.keyMonitor { NSEvent.removeMonitor(k); ui.keyMonitor = nil }
+    }
+
+    @ViewBuilder private var filterChips: some View {
+        let query = SearchQuery(ui.query)
+        if !query.filters.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                SearchFilterChips(query: query) { token in
+                    ui.query = query.removing(token)
+                    ui.beginSearch()
+                }
+            }
+            .padding(.horizontal, 14).padding(.bottom, 4)
+        }
     }
 
     private var searchStatus: String {
@@ -211,7 +235,8 @@ struct Panel: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(finder.hits.enumerated()), id: \.element.id) { i, h in
                                 SearchRow(hit: h, selected: i == finder.selected,
-                                          open: { finder.open(h) }, reveal: { finder.reveal(h) })
+                                          open: { finder.open(h) }, reveal: { finder.reveal(h) },
+                                          preview: { finder.selected = i; ui.preview.show(h, from: ui.window) })
                                     .id(h.id)
                             }
                         }
@@ -222,6 +247,7 @@ struct Panel: View {
                     }
                 }
                 .frame(height: min(CGFloat(finder.hits.count) * 37.5 + 13.5, 306))
+                .background(SearchResultFocus(ui: ui))
             }
         }
     }
@@ -238,14 +264,13 @@ struct Panel: View {
             }
             Spacer()
             Button {
-                ui.searching.toggle()
-                if !ui.searching { ui.query = "" }
+                if ui.searching { ui.endSearch() } else { ui.beginSearch() }
             } label: {
                 Image(systemName: ui.searching ? "xmark" : "magnifyingglass").font(.app(size: 9.5))
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(IconButtonStyle())
-            .help(ui.searching ? "Close search" : "Search all files")
+            .help(ui.searching ? "Close search (Esc)" : "Search all files (⌘F)")
             Button { open(.general) } label: {
                 Image(systemName: "gearshape").font(.app(size: 9.5))
             }
@@ -293,6 +318,39 @@ struct Panel: View {
                     .transition(.opacity)
                 }
             }
+            DriveSafetyFacts(warnings: m.warnings)
+            if m.state == .idle, let receipt = m.batch.receipt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if receipt.visible(at: context.date) {
+                        HStack(spacing: 5) {
+                            Text(receipt.detail(at: context.date)).font(.app(size: 8.5)).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.9)
+                            InfoButton(text: Explain.text["last-batch"]!, title: "last batch")
+                        }
+                    }
+                }
+                .transition(.opacity)
+            }
+            if showsBar || m.batch.notifyArmed {
+                HStack(spacing: 5) {
+                    if let eta = m.batch.eta {
+                        Text("About \(batchDuration(eta)) remaining")
+                            .font(.app(size: 8.5)).foregroundStyle(.secondary)
+                        InfoButton(text: Explain.text["upload-eta"]!, title: "upload time remaining")
+                    }
+                    Spacer(minLength: 0)
+                    Button(m.batch.notifyArmed ? "Cancel notification" : "Notify me when done") {
+                        m.toggleQueueNotification()
+                    }
+                    .buttonStyle(TextLinkStyle()).font(.app(size: 8.5))
+                    .disabled(m.notificationRequestPending || (!m.batch.notifyArmed && !m.canNotifyWhenClear))
+                    InfoButton(text: Explain.text["queue-notification"]!, title: "queue notification")
+                }
+            }
+            if let message = m.notificationMessage {
+                Text(message).font(.app(size: 7.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if showsBar {
                 VolumeBar(value: m.progress, active: m.state == .uploading)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
@@ -304,11 +362,19 @@ struct Panel: View {
     private var fileList: some View {
         let items = Array(shown.prefix(3))
         return VStack(alignment: .leading, spacing: 1.5) {
+            // Path identity survives evidence updates, so inserting SyncedCheck runs its pop.
             ForEach(items) { f in
-                Button { open(.uploads) } label: { FileRow(name: f.name, state: m.fileState(f)) }
+                Button { recentReveal.reveal(f) } label: { FileRow(name: f.name, state: m.fileState(f)) }
                     .buttonStyle(RowButtonStyle(radius: 5, inset: 4))
+                    .help("Show \(f.name) in Finder")
                     .padding(.vertical, 1.5)
                     .transition(Motion.rowTransition)
+            }
+            if let feedback = recentReveal.feedback {
+                Text(feedback).font(.app(size: 8.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(feedback)
+                    .transition(.opacity)
             }
             if shown.count > 3 {
                 Button { open(.uploads) } label: {
@@ -363,6 +429,7 @@ struct SearchRow: View {
     var selected = false
     let open: () -> Void
     let reveal: () -> Void
+    var preview: () -> Void = {}
     @StateObject private var h = HoverBox()
 
     private var symbol: String {
@@ -403,11 +470,54 @@ struct SearchRow: View {
         .contextMenu {
             Button("Open", action: open)
             Button("Show in Finder", action: reveal)
+            Button("Quick Look", action: preview)
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(hit.url.path, forType: .string)
             }
         }
         .padding(.vertical, 1.5)
+    }
+}
+
+
+/// Check on a worker because probing a FUSE path can block. Finder receives the exact row URL.
+@MainActor
+final class RecentFileReveal: ObservableObject {
+    @Published private(set) var feedback: String?
+    @Published private(set) var checking = false
+    private var request = UUID()
+    private let exists: @Sendable (String) -> Bool
+    private let select: (URL) -> Void
+
+    init(exists: @escaping @Sendable (String) -> Bool = { path in
+        var info = stat()
+        return lstat(path, &info) == 0
+    }, select: @escaping (URL) -> Void = { url in
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }) {
+        self.exists = exists
+        self.select = select
+    }
+
+    func reveal(_ file: FileEntry) {
+        let token = UUID()
+        request = token
+        feedback = nil
+        checking = true
+        let path = file.id, probe = exists
+        Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { probe(path) }.value
+            guard let self, self.request == token else { return }
+            self.checking = false
+            if found {
+                self.select(URL(fileURLWithPath: path, isDirectory: false))
+            } else {
+                self.feedback = "\(file.name) moved or was removed."
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard self.request == token else { return }
+                self.feedback = nil
+            }
+        }
     }
 }

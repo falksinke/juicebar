@@ -109,6 +109,19 @@ func milkshakeImage(_ state: Monitor.State, size: CGFloat = 18) -> NSImage {
     return img
 }
 
+/// ImageRenderer can paint a CGImage without asking WindowServer to snapshot an NSImage.
+func previewMilkshake(_ state: Monitor.State, size: CGFloat) -> CGImage? {
+    let pixels = Int((size * 2).rounded(.up))
+    guard let bitmap = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
+                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+    drawMilkshake(state, s: CGFloat(pixels) / 18)
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap.makeImage()
+}
+
 @MainActor
 final class MenuBarStatus: ObservableObject {
     private struct Key: Hashable {

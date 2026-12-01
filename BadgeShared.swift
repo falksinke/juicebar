@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-enum BadgeState: String, Codable, CaseIterable {
+enum BadgeState: String, Codable, CaseIterable, Sendable {
     case synced, pending, uploading
 }
 

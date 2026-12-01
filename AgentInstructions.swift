@@ -157,6 +157,7 @@ final class AgentInstructions: ObservableObject {
     Projects live in `~/JuiceFS`, a JuiceFS volume called myspace. File contents are stored in S3; names and folders in a local SQLite database. Writes land on this Mac first and upload in the background. It behaves like a normal folder, with a few differences that matter for you:
 
     - Every file operation is slower than on the local SSD, and every new file becomes an upload. Many tiny, short-lived files are the worst case.
+    - Read mount and upload status with `/Applications/JuiceBar.app/Contents/MacOS/JuiceBar --status --json`. It returns JSON without scanning the drive. A null value means unknown.
     - Only this Mac uses the volume, so files don't change underneath you.
     - git repos here have git's fsmonitor turned on, so `git status` is fast after its first run. Creating a worktree or a clone with thousands of files is still slow. For a full copy of a project, run `/Applications/JuiceBar.app/Contents/Resources/juicebar-clone <project>`: it copies only metadata, finishes in seconds and prints the new path (a sibling named `<project> clone N`). It refuses checkouts that share git metadata, such as linked worktrees.
 

@@ -3,6 +3,9 @@ import SwiftUI
 /// The longer explanation behind each setting's (i) button, keyed by `juicefs mount` flag
 /// or, for settings that aren't flags, by a short name.
 enum Explain {
+    static let waitingToUpload = "Bytes still in the local JuiceFS staging queue. Closing the lid can interrupt their upload. Unknown means the staging gauge is missing or the latest sample is stale."
+    static let metadataBackup = "Time since the latest successful metadata backup confirmed by JuiceFS metrics or the mount log. The backup records names and block locations. File contents upload separately. Unknown means there is no confirmed backup or current telemetry."
+
     static let cost: [String: String] = [
         "month-to-date": "Estimated charges accrued this UTC month. Storage is prorated using the first inventory as a stand-in for earlier days of the month, up to the estimated creation date. Requests come from mount counters, where gaps can reduce the estimate.",
         "projection": "Adds remaining storage at the current level. For unobserved elapsed time and the rest of the month, it assumes the mount keeps making requests at the pace measured over up to 30 days of uptime. With fewer than seven days of coverage, the estimate is provisional.",
@@ -31,6 +34,9 @@ enum Explain {
     ]
 
     static let text: [String: String] = [
+        "upload-eta": "An estimate from five consecutive, steady PUT-rate samples and the remaining staging bytes. Hidden while incoming writes, retries, missing metrics, a mount restart or changing speeds make the estimate unreliable. New writes can extend the upload; this is not a finish-time guarantee.",
+        "queue-notification": "Choose Notify when clear to request one macOS notification for the current queue. JuiceBar must keep running. It waits for three fresh consecutive samples with zero staged bytes, staged blocks, active uploads and local writers. Missing metrics reset that confirmation; a mount restart cancels the request. This describes the observed mount queue, not a separate S3 verification. Notification permission is requested only when you choose this action.",
+        "last-batch": "Bytes reported by the mount’s PUT counter during the observed upload batch. Duration runs from its first observed work through the last active sample and excludes the three empty samples used to confirm completion. It is not a sum of file sizes or proof of a separate S3 read. Missing samples and mount restarts discard incomplete accounting. The completion age and 30-second display window are measured from the last active sample, before the empty confirmation polls. Another batch clears the receipt.",
         "git-maintenance": "Finds standalone repositories in the read-only SQLite index. Git registers them in your global config, adjusts repository-local maintenance settings, and starts its shared macOS schedule once. Prefetch and repacking can use network, disk and S3 traffic. Start can replace custom Git scheduling jobs. Rescan includes new repos. Disabling removes registrations JuiceBar added, including deleted repos. Git keeps its shared scheduler and local tuning.",
         "local-folders": "Choose a project and stop its tools before moving a folder or creating a local link. Future writes through that link stay in Application Support on this Mac. JuiceBar retains the original contents and a recovery journal. node_modules is excluded because npm ci can remove its symlink. Python virtual environments contain absolute paths. Create those environments locally and select the interpreter there. Links copied from another project are never adopted.",
         "local-folder-kind": "Select folders for manual actions in this project. Move Local keeps a recovery copy on the drive. Bring Back retains the local copy. dist starts off because it may contain deliverables.",

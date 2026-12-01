@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.18.2"
+let appVersion = "0.19.0"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -62,73 +62,6 @@ final class AppearanceModel: ObservableObject {
         case .dark: app.appearance = NSAppearance(named: .darkAqua)
         }
     }
-}
-
-// MARK: - Metrics
-
-struct Snapshot: Equatable, Sendable {
-    var reachable = false
-    var putBytes = 0.0
-    var getBytes = 0.0
-    var uploading = 0.0
-    var stagingBlocks = 0.0
-    var stagingBytes = 0.0
-    var errors = 0.0
-    var cacheBytes = 0.0
-    var lastBackup = 0.0
-    var usedSpace = 0.0
-    var uptime = 0.0
-    var version = ""
-    var s3Meter: S3Meter?
-}
-
-func parseMetrics(_ text: String) -> Snapshot {
-    var s = Snapshot()
-    s.reachable = true
-    for line in text.split(separator: "\n") {
-        if line.hasPrefix("#") { continue }
-        guard let space = line.lastIndex(of: " ") else { continue }
-        let head = line[line.startIndex..<space]
-        guard let value = Double(line[line.index(after: space)...]) else { continue }
-        let name = head.split(separator: "{", maxSplits: 1).first.map(String.init) ?? String(head)
-        if s.version.isEmpty, let r = head.range(of: "juicefs_version=\"") {
-            let rest = head[r.upperBound...]
-            if let end = rest.firstIndex(of: "\"") { s.version = String(rest[..<end]) }
-        }
-        if value.isFinite, value >= 0, head.contains("vol_name=\"myspace\"") {
-            if s.s3Meter == nil { s.s3Meter = S3Meter() }
-            switch name {
-            case "juicefs_uptime": s.s3Meter?.uptime = value
-            case "juicefs_process_start_time_seconds": s.s3Meter?.processStart = value
-            case "juicefs_used_space": s.s3Meter?.usedBytes = value
-            case "juicefs_staging_block_bytes": s.s3Meter?.stagedBytes = value
-            case "juicefs_last_successful_backup" where value > 0:
-                s.s3Meter?.backupSuccess = Date(timeIntervalSince1970: value)
-            case "juicefs_object_request_durations_histogram_seconds_count":
-                for method in S3Usage.methods where head.contains("method=\"\(method)\"") {
-                    s.s3Meter?.usage.requests[method, default: 0] += value
-                }
-            case "juicefs_object_request_data_bytes" where head.contains("method=\"GET\""):
-                s.s3Meter?.usage.getBytes += value
-            default: break
-            }
-        }
-        switch name {
-        case "juicefs_object_request_data_bytes":
-            if head.contains("method=\"PUT\"") { s.putBytes += value }
-            if head.contains("method=\"GET\"") { s.getBytes += value }
-        case "juicefs_object_request_uploading": s.uploading += value
-        case "juicefs_staging_blocks": s.stagingBlocks += value
-        case "juicefs_staging_block_bytes": s.stagingBytes += value
-        case "juicefs_object_request_errors", "juicefs_staging_block_errors": s.errors += value
-        case "juicefs_blockcache_bytes": s.cacheBytes = value
-        case "juicefs_used_space": s.usedSpace = value
-        case "juicefs_last_successful_backup": s.lastBackup = value
-        case "juicefs_uptime": s.uptime = value
-        default: break
-        }
-    }
-    return s
 }
 
 // MARK: - File watcher (FSEvents)
@@ -282,6 +215,7 @@ final class Monitor: ObservableObject {
     @Published var upRate = 0.0
     @Published var downRate = 0.0
     @Published var files: [FileEntry] = []
+    @Published var fileEvidence = FileBadgeEvidence(mount: mountPath)
     let history = RateHistory()
     let warnings = DriveWarnings()
     let s3Cost = S3CostModel()
@@ -297,11 +231,46 @@ final class Monitor: ObservableObject {
     @Published var cacheLimit = 12.0 * 1_073_741_824
     @Published var writeback = false
 
-    private var idlePolls = 0
+    @Published var newUploadError = false
+    @Published var batch = UploadBatch()
+    @Published var notificationRequestPending = false
+    @Published var notificationMessage: String?
+
+    var canNotifyWhenClear: Bool {
+        batch.canArm && last.map { Date().timeIntervalSince($0.1) <= 6 } == true
+    }
+
+    func toggleQueueNotification() {
+        if batch.notifyArmed {
+            batch.cancelNotification()
+            notificationMessage = nil
+            return
+        }
+        guard canNotifyWhenClear, !notificationRequestPending else { return }
+        let requestedMount = snap, requestedPath = mountPath, requestedAddress = metricsAddr
+        notificationRequestPending = true
+        notificationMessage = nil
+        Task {
+            defer { notificationRequestPending = false }
+            do {
+                guard try await BatchNotification.authorize() else {
+                    notificationMessage = "Allow JuiceBar notifications in System Settings."
+                    return
+                }
+                guard canNotifyWhenClear, snap.sameMount(as: requestedMount), mountPath == requestedPath, metricsAddr == requestedAddress else {
+                    notificationMessage = "Queue changed; choose Notify again while uploads are pending."
+                    return
+                }
+                batch.armNotification()
+            } catch {
+                notificationMessage = "Could not enable notification: " + error.localizedDescription
+            }
+        }
+    }
     private var last: (Snapshot, Date)?
     private var timer: Timer?
     private let watcher = FileWatcher()
-    private let badges: BadgeService?
+    private var badges: BadgeService?
     @Published var finderBadges: Bool {
         didSet {
             UserDefaults.standard.set(finderBadges, forKey: "finderBadges")
@@ -315,7 +284,15 @@ final class Monitor: ObservableObject {
 
     init(live: Bool = true) {
         finderBadges = UserDefaults.standard.bool(forKey: "finderBadges")
-        badges = live ? BadgeService() : nil
+        badges = nil
+        if live {
+            badges = BadgeService { [weak self] evidence in
+                Task { @MainActor in
+                    guard evidence.mount == mountPath else { return }
+                    self?.fileEvidence = evidence
+                }
+            }
+        }
         reloadSettings()
         guard live else { return }
         warnings.start()
@@ -349,10 +326,16 @@ final class Monitor: ObservableObject {
         warnings.configure(s)
         cacheLimit = s.cacheGB * 1_073_741_824
         writeback = s.bool("writeback")
+        if metricsAddr != s.get("metrics") || (s.exists && s.mountPoint != mountPath) {
+            last = nil
+            batch = UploadBatch()
+            newUploadError = false
+        }
         metricsAddr = s.get("metrics")
         if s.exists, s.mountPoint != mountPath {
             mountPath = s.mountPoint
             files = []
+            fileEvidence = FileBadgeEvidence(mount: mountPath)
             watcher.stop()
             if timer != nil { watchRecentFiles() }
         }
@@ -383,9 +366,13 @@ final class Monitor: ObservableObject {
 
     /// Whether a path is a mount point, read from the kernel's mount table without touching the volume.
     nonisolated static func inMountTable(_ path: String) -> Bool {
+        mountTableStatus(path) == true
+    }
+
+    nonisolated static func mountTableStatus(_ path: String) -> Bool? {
         var list: UnsafeMutablePointer<statfs>?
         let n = getmntinfo(&list, MNT_NOWAIT)
-        guard n > 0, let list else { return false }
+        guard n > 0, let list else { return nil }
         let target = (path as NSString).standardizingPath
         for i in 0..<Int(n) {
             let on = withUnsafeBytes(of: list[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
@@ -399,10 +386,14 @@ final class Monitor: ObservableObject {
         pollInFlight = true
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
-        URLSession.shared.dataTask(with: req) { data, _, _ in
-            let parsed = data.flatMap { String(data: $0, encoding: .utf8) }.map(parseMetrics)
+        let path = mountPath, address = metricsAddr
+        URLSession.shared.dataTask(with: req) { data, response, _ in
+            let sample = (response as? HTTPURLResponse)?.statusCode == 200
+                ? data.flatMap { String(data: $0, encoding: .utf8) }.map { parseMetrics($0, forMount: path) } : nil
+            let parsed = sample?.reachable == true ? sample : nil
             Task { @MainActor in
                 self.pollInFlight = false
+                guard path == mountPath, address == self.metricsAddr else { return }
                 self.apply(parsed)
             }
         }.resume()
@@ -413,7 +404,17 @@ final class Monitor: ObservableObject {
         badges?.metrics(parsed)
         let now = Date()
         s3Cost.observe(parsed?.s3Meter, at: now)
+        if batch.observe(parsed, at: now) {
+            Task {
+                do { try await BatchNotification.deliver() }
+                catch { notificationMessage = "Could not deliver notification: " + error.localizedDescription }
+            }
+        }
+        if batchDone != batch.done { batchDone = batch.done }
+        if batchTotal != batch.total { batchTotal = batch.total }
         defer { menuStatus.update(state, text: menuText, mounting: mounting) }
+        let newError = parsed?.hasNewErrors(since: last?.0) == true
+        if newUploadError != newError { newUploadError = newError }
         guard let s = parsed else {
             // A busy mount can answer slowly. Keep the last state while the volume is still in the
             // mount table, and only report "not mounted" after it's gone or ~30 s without answers.
@@ -427,33 +428,19 @@ final class Monitor: ObservableObject {
             last = nil
             return
         }
-        var putDelta = 0.0
         var upload = 0.0
         var download = 0.0
-        if let (prev, t) = last, now.timeIntervalSince(t) > 0.1, s.uptime >= prev.uptime {
+        if let (prev, t) = last, now.timeIntervalSince(t) > 0.1, s.sameMount(as: prev) {
             let dt = now.timeIntervalSince(t)
-            putDelta = max(0, s.putBytes - prev.putBytes)
-            upload = putDelta / dt
-            download = max(0, (s.getBytes - prev.getBytes) / dt)
+            if s.measured.contains(.put), prev.measured.contains(.put) {
+                upload = max(0, s.putBytes - prev.putBytes) / dt
+            }
+            if s.measured.contains(.get), prev.measured.contains(.get) {
+                download = max(0, s.getBytes - prev.getBytes) / dt
+            }
         }
         if upRate != upload { upRate = upload }
         if downRate != download { downRate = download }
-
-        // Upload volume for the current batch: bytes already sent vs. sent + still waiting.
-        let pendingBytes = max(s.stagingBytes, s.uploading * 4_194_304)
-        if pendingBytes > 0 || putDelta > 0 {
-            idlePolls = 0
-            let done = batchDone + putDelta
-            if batchDone != done { batchDone = done }
-            let total = done + pendingBytes
-            if batchTotal != total { batchTotal = total }
-        } else {
-            idlePolls += 1
-            if idlePolls >= 3 {
-                if batchDone != 0 { batchDone = 0 }
-                if batchTotal != 0 { batchTotal = 0 }
-            }
-        }
 
         last = (s, now)
         if snap != s { snap = s }
@@ -466,7 +453,7 @@ final class Monitor: ObservableObject {
 
     var state: State {
         if !snap.reachable { return .notMounted }
-        if snap.errors > 0 && snap.stagingBlocks > 0 && upRate < 1024 { return .error }
+        if newUploadError && snap.stagingBlocks > 0 && upRate < 1024 { return .error }
         // batchTotal stays set for a few quiet polls after the queue empties, so brief gaps
         // between blocks don't flip the menu bar back to idle.
         if upRate > 1024 || snap.uploading > 0 || snap.stagingBlocks > 0 || batchTotal > 0 { return .uploading }
@@ -521,14 +508,7 @@ final class Monitor: ObservableObject {
         }
     }
 
-    func isRecent(_ f: FileEntry) -> Bool { Date().timeIntervalSince(f.modified) < 8 }
-
-    func fileState(_ f: FileEntry) -> String {
-        if (state == .uploading || state == .error) && isRecent(f) {
-            return writeback ? "Queued" : "Uploading"
-        }
-        return "Synced"
-    }
+    func fileState(_ f: FileEntry) -> String { fileEvidence.state(for: f) }
 
     // MARK: Actions
 

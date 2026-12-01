@@ -125,6 +125,7 @@ struct JuiceBarApp: App {
 
     init() {
         let args = CommandLine.arguments
+        if args.contains("--s3-cost-test") { S3CostCheck.run() }
         if args.contains("--badge-status-test") {
             do { try checkBadgeStatus(); exit(0) }
             catch {

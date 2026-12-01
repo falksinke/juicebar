@@ -130,7 +130,9 @@ final class FileWatcher {
     /// Events arrive here, off the main thread: stat calls on a FUSE mount are slow.
     let queue = DispatchQueue(label: "juicebar.fsevents", qos: .utility)
 
-    func start(path: String) {
+    func start(path: String) { start(paths: [path]) }
+
+    func start(paths: [String]) {
         var ctx = FSEventStreamContext(
             version: 0,
             info: Unmanaged.passUnretained(self).toOpaque(),
@@ -144,7 +146,7 @@ final class FileWatcher {
             w.onEvents?(out)
         }
         let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
-        stream = FSEventStreamCreate(nil, cb, &ctx, [path] as CFArray,
+        stream = FSEventStreamCreate(nil, cb, &ctx, paths as CFArray,
                                      FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, flags)
         if let stream {
             FSEventStreamSetDispatchQueue(stream, queue)
@@ -185,19 +187,30 @@ final class Monitor: ObservableObject {
     private var last: (Snapshot, Date)?
     private var timer: Timer?
     private let watcher = FileWatcher()
+    private let badges: BadgeService?
+    @Published var finderBadges: Bool {
+        didSet {
+            UserDefaults.standard.set(finderBadges, forKey: "finderBadges")
+            badges?.configure(MountSettings.load(), enabled: finderBadges)
+        }
+    }
 
     var progress: Double { batchTotal > 0 ? min(1, batchDone / batchTotal) : 0 }
     var percent: Int { Int((progress * 100).rounded()) }
     var remaining: Double { max(0, batchTotal - batchDone) }
 
     init(live: Bool = true) {
+        finderBadges = UserDefaults.standard.bool(forKey: "finderBadges")
+        badges = live ? BadgeService() : nil
         reloadSettings()
         guard live else { return }
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        let badgeService = badges
         watcher.onEvents = { [weak self] events in
+            badgeService?.changed(paths: events.suffix(512).map(\.path))
             let changes = Monitor.digest(events)
             guard !changes.isEmpty else { return }
             Task { @MainActor in self?.merge(changes) }
@@ -209,6 +222,7 @@ final class Monitor: ObservableObject {
 
     func reloadSettings() {
         let s = MountSettings.load()
+        badges?.configure(s, enabled: finderBadges)
         cacheLimit = s.cacheGB * 1_073_741_824
         writeback = s.bool("writeback")
         metricsAddr = s.get("metrics")
@@ -296,6 +310,7 @@ final class Monitor: ObservableObject {
     }
 
     private func apply(_ parsed: Snapshot?) {
+        badges?.metrics(parsed)
         guard let s = parsed else {
             // A busy mount can answer slowly. Keep the last state while the volume is still in the
             // mount table, and only report "not mounted" after it's gone or ~30 s without answers.

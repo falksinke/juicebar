@@ -126,6 +126,13 @@ struct JuiceBarApp: App {
 
     init() {
         let args = CommandLine.arguments
+        if args.contains("--badge-status-test") {
+            do { try checkBadgeStatus(); exit(0) }
+            catch {
+                FileHandle.standardError.write(Data(("Badge status unavailable: " + error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+        }
         if let i = args.firstIndex(of: "--render-icons"), i + 1 < args.count {
             MainActor.assumeIsolated { Preview.renderIcons(path: args[i + 1]) }
             exit(0)
@@ -200,7 +207,15 @@ struct JuiceBarApp: App {
 
         Window("JuiceBar", id: "main") {
             MainWindow(m: monitor, winUI: winUI, sm: sm)
+                .handlesExternalEvents(preferring: ["uploads"], allowing: ["uploads"])
+                .onOpenURL { url in
+                    guard url == URL(string: "juicebar://uploads") else { return }
+                    winUI.query = ""
+                    winUI.page = .uploads
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
+        .handlesExternalEvents(matching: ["uploads"])
         .defaultSize(width: 960, height: 680)
     }
 }

@@ -46,6 +46,7 @@ enum Explain {
         "binary": "The juicefs program the launch agent runs. Homebrew installs it at /opt/homebrew/bin/juicefs on Apple silicon.",
 
         // Advanced
+        "finder-badges": "Enable JuiceBar Finder in System Settings › General › Login Items & Extensions › Finder. Keep JuiceBar running. A check means synced, a clock means pending, and an arrow shows upload activity. Folders show the busiest item inside them. This switch takes effect immediately.",
         "enable-xattr": "Turns on extended attributes, which macOS uses for Finder tags, colour labels, quarantine flags and some app metadata. Without it, those are dropped when files are copied in. Flag: --enable-xattr.",
         "hide-internal": "JuiceFS shows a few virtual files in the root, such as .accesslog, .stats and .config, for debugging. This hides them from Finder. Flag: --hide-internal.",
         "check-storage": "Before mounting, writes and reads a test object in the bucket to make sure S3 is reachable and the keys work. Mounting fails early with a clear error instead of later on the first upload. Flag: --check-storage.",

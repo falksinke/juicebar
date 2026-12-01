@@ -340,6 +340,11 @@ struct AdvancedPage: View {
             PageHeader(title: "Advanced")
             SettingsGroup(title: "Finder") {
                 Card {
+                    InlineRow(title: "Show upload badges in Finder", info: Explain.text["finder-badges"]) {
+                        Toggle("Show upload badges in Finder", isOn: $m.finderBadges)
+                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    }
+                    Divider().padding(.leading, 16)
                     InlineRow(title: "Don't create ._ files", note: "macOS writes these AppleDouble sidecars on drives that lack extended attributes.", info: Explain.text["noappledouble"]) {
                         Toggle("", isOn: Binding(get: { sm.s.hasFuse("noappledouble") }, set: { sm.s.setFuse("noappledouble", $0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small)

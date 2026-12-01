@@ -9,5 +9,10 @@
 <key>CFBundleShortVersionString</key><string>0.10.1</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundleURLTypes</key>
+<array><dict>
+<key>CFBundleURLName</key><string>com.falksinke.juicebar</string>
+<key>CFBundleURLSchemes</key><array><string>juicebar</string></array>
+</dict></array>
 <key>LSUIElement</key><true/>
 </dict></plist>

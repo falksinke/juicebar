@@ -86,20 +86,29 @@ private struct IconButtonBody: View {
 struct RowButtonStyle: ButtonStyle {
     var radius: CGFloat = 8
     var inset: CGFloat = 6
-    func makeBody(configuration: Configuration) -> some View { RowButtonBody(configuration: configuration, radius: radius, inset: inset) }
+    /// Vertical reach of the highlight; defaults to `inset`.
+    var vInset: CGFloat? = nil
+    /// Keyboard selection: drawn in the same shape as the hover highlight.
+    var selected = false
+    func makeBody(configuration: Configuration) -> some View {
+        RowButtonBody(configuration: configuration, radius: radius, inset: inset, vInset: vInset ?? inset, selected: selected)
+    }
 }
 
 private struct RowButtonBody: View {
     let configuration: ButtonStyle.Configuration
     let radius: CGFloat
     let inset: CGFloat
+    var vInset: CGFloat = 0
+    var selected = false
     @StateObject private var h = HoverBox()
     var body: some View {
         configuration.label
-            .padding(inset)
+            .padding(.horizontal, inset).padding(.vertical, vInset)
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.primary.opacity(configuration.isPressed ? 0.11 : h.on ? 0.06 : 0)))
-            .padding(-inset)
+                .fill(selected ? Color.accentColor.opacity(configuration.isPressed ? 0.24 : 0.16)
+                               : Color.primary.opacity(configuration.isPressed ? 0.11 : h.on ? 0.06 : 0)))
+            .padding(.horizontal, -inset).padding(.vertical, -vInset)
             .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !Motion.reduce ? 0.985 : 1)
             .onHover { v in withAnimation(Motion.hover) { h.on = v } }

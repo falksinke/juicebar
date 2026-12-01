@@ -60,8 +60,8 @@ enum Preview {
     static func renderUI(prefix: String) {
         let up = sampleMonitor(state: .uploading)
         let sm = SettingsModel()
-        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 280, dark: false)
-        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 280, dark: true)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel.png", width: 300, dark: false)
+        write(Panel(m: up, winUI: WindowUI()), to: prefix + "-panel-dark.png", width: 300, dark: true)
         write(OverviewPage(m: up).padding(28), to: prefix + "-overview.png", width: 720, dark: false)
         write(UploadsPage(m: sampleMonitor(state: .error)).padding(28), to: prefix + "-uploads.png", width: 720, dark: false)
         write(UploadsPage(m: up).padding(28), to: prefix + "-uploads-dark.png", width: 720, dark: true)
@@ -73,9 +73,9 @@ enum Preview {
         let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
                     "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
             .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
-        let rows = VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, selected: $0.id == 1, open: {}, reveal: {}) } }.padding(8)
-        write(rows, to: prefix + "-search.png", width: 280, dark: false)
-        write(rows, to: prefix + "-search-dark.png", width: 280, dark: true)
+        let rows = VStack(spacing: 0) { ForEach(hits) { SearchRow(hit: $0, selected: $0.id == 1, open: {}, reveal: {}) } }.padding(.horizontal, 18).padding(.vertical, 8)
+        write(rows, to: prefix + "-search.png", width: 300, dark: false)
+        write(rows, to: prefix + "-search-dark.png", width: 300, dark: true)
     }
 
     static func renderIcons(path: String) {

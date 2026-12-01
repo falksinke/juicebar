@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.10.0"
+let appVersion = "0.10.1"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath

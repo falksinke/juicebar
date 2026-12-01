@@ -96,7 +96,7 @@ struct Panel: View {
             Divider().opacity(0.3)
             footer
         }
-        .frame(width: 280)
+        .frame(width: 300)
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
         .animation(Motion.smooth, value: hasQuery)
@@ -157,13 +157,13 @@ struct Panel: View {
                                     .id(h.id)
                             }
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .padding(.horizontal, 18).padding(.vertical, 8)
                     }
                     .onChange(of: finder.selected) { _, i in
                         if finder.hits.indices.contains(i) { proxy.scrollTo(finder.hits[i].id) }
                     }
                 }
-                .frame(height: min(CGFloat(finder.hits.count) * 40 + 12, 340))
+                .frame(height: min(CGFloat(finder.hits.count) * 44 + 16, 360))
             }
         }
     }
@@ -338,10 +338,9 @@ struct SearchRow: View {
                 .help("Show in Finder (⌘↩)")
                 .opacity(h.on || selected ? 1 : 0)
             }
-            .frame(height: 34)
+            .frame(height: 36)
         }
-        .buttonStyle(RowButtonStyle(radius: 6, inset: 6))
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(selected ? 0.16 : 0)))
+        .buttonStyle(RowButtonStyle(radius: 8, inset: 10, vInset: 2, selected: selected))
         .onHover { v in withAnimation(Motion.hover) { h.on = v } }
         .contextMenu {
             Button("Open", action: open)
@@ -351,6 +350,6 @@ struct SearchRow: View {
                 NSPasteboard.general.setString(hit.url.path, forType: .string)
             }
         }
-        .padding(.vertical, 1)
+        .padding(.vertical, 2)
     }
 }

@@ -246,38 +246,31 @@ final class FinderSync: FIFinderSync {
         return image
     }
 
+    /// Native-looking badge: a white disc with a hairline grey ring and a grey SF Symbol,
+    /// in the spirit of Finder's own iCloud status icons.
     private static func draw(_ state: BadgeState) {
-        do {
-            let color: NSColor
-            switch state {
-            case .synced: color = .systemGreen
-            case .pending: color = .systemOrange
-            case .uploading: color = .systemBlue
-            }
-            color.setFill()
-            NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 16, height: 16)).fill()
-            NSColor.white.setStroke()
-            let mark = NSBezierPath()
-            mark.lineWidth = 1.8
-            mark.lineCapStyle = .round
-            mark.lineJoinStyle = .round
-            switch state {
-            case .synced:
-                mark.move(to: NSPoint(x: 5, y: 9))
-                mark.line(to: NSPoint(x: 8, y: 6))
-                mark.line(to: NSPoint(x: 13, y: 12))
-            case .pending:
-                mark.move(to: NSPoint(x: 9, y: 13))
-                mark.line(to: NSPoint(x: 9, y: 9))
-                mark.line(to: NSPoint(x: 12, y: 7))
-            case .uploading:
-                mark.move(to: NSPoint(x: 9, y: 5))
-                mark.line(to: NSPoint(x: 9, y: 13))
-                mark.move(to: NSPoint(x: 5, y: 9))
-                mark.line(to: NSPoint(x: 9, y: 13))
-                mark.line(to: NSPoint(x: 13, y: 9))
-            }
-            mark.stroke()
+        let disc = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 15, height: 15))
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+        shadow.shadowBlurRadius = 1; shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+        shadow.set()
+        NSColor.white.setFill(); disc.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor(white: 0, alpha: 0.14).setStroke()
+        disc.lineWidth = 0.5; disc.stroke()
+
+        let name: String
+        switch state {
+        case .synced: name = "checkmark"
+        case .pending: name = "clock"
+        case .uploading: name = "arrow.up"
         }
+        let config = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 0.45, alpha: 1)]))
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return }
+        let size = symbol.size
+        symbol.draw(in: NSRect(x: 9 - size.width / 2, y: 9 - size.height / 2, width: size.width, height: size.height))
     }
 }

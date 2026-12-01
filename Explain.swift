@@ -4,6 +4,8 @@ import SwiftUI
 /// or, for settings that aren't flags, by a short name.
 enum Explain {
     static let text: [String: String] = [
+        "local-folders": "Choose a project and stop its tools before moving a folder or creating a local link. Future writes through that link stay in Application Support on this Mac. JuiceBar retains the original contents and a recovery journal. node_modules is excluded because npm ci can remove its symlink. Python virtual environments contain absolute paths. Create those environments locally and select the interpreter there. Links copied from another project are never adopted.",
+        "local-folder-kind": "Select folders for manual actions in this project. Move Local keeps a recovery copy on the drive. Bring Back retains the local copy. dist starts off because it may contain deliverables.",
         "offline-projects": "Adds the selected folder to your list and runs juicefs warmup. JuiceBar checks cache and disk headroom before downloading and reports coverage afterwards. JuiceFS can evict or expire these blocks. Refresh before disconnecting. Removing a pin leaves cached blocks available.",
         "offline-daily": "Attempts each pinned project once a day while JuiceBar and the mount are running. Refresh retries immediately. Oversized projects wait for confirmation. Daily refresh does not wake your Mac.",
         // Cache

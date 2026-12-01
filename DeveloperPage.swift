@@ -87,6 +87,8 @@ struct DeveloperPage: View {
                 }
             }
 
+            LocalFoldersSection(sample: sample)
+
             OfflineSection(sample: sample)
 
             SettingsGroup(title: "Uploads") { FlagCard(keys: ["upload-delay"], sm: sm) }

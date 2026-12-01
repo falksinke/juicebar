@@ -531,7 +531,15 @@ struct MainWindow: View {
                     if !pages.isEmpty {
                         Section(section.0) {
                             ForEach(pages) { p in
-                                Label(p.rawValue, systemImage: p.icon).tag(p)
+                                HStack(spacing: 12) {
+                                    Image(systemName: p.icon)
+                                        .font(.system(size: 15, weight: .light))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 20)
+                                    Text(p.rawValue).font(.system(size: 13))
+                                }
+                                .padding(.vertical, 5)
+                                .tag(p)
                             }
                         }
                     }

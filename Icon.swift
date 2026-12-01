@@ -208,9 +208,10 @@ func writeAppIconset(_ dir: String) {
 // MARK: - Drive icon
 
 /// Drive icon for Finder, in the style of the sidebar's own folders: an outlined folder in the
-/// green accent colour with the milkshake inside it.
-func drawVolumeIcon(px: CGFloat) {
-    let green = NSColor(red: 0.35, green: 0.72, blue: 0.27, alpha: 1)
+/// system accent colour with the milkshake inside it.
+func drawVolumeIcon(px: CGFloat) { drawVolumeIcon(px: px, color: DriveIcon.accent()) }
+
+func drawVolumeIcon(px: CGFloat, color green: NSColor) {
     let u = px / 1024
 
     // Folder outline from SF Symbols, so it matches the sidebar's folders.

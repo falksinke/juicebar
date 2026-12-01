@@ -194,7 +194,7 @@ struct JuiceBarApp: App {
             _testWatcher = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(0) }
         }
-        DispatchQueue.main.async { AppearanceModel.shared.apply() }
+        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start() }
     }
 
     var body: some Scene {

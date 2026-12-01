@@ -359,13 +359,16 @@ struct AdvancedPage: View {
                         TextField("JuiceFS", text: $sm.s.volname).textFieldStyle(.roundedBorder).frame(width: 200)
                     }
                     Divider().padding(.leading, 16)
-                    InlineRow(title: "Milkshake drive icon", note: "Shows the drive in Finder with a juice folder instead of the plain macFUSE icon.", info: Explain.text["volicon"]) {
+                    InlineRow(title: "Milkshake drive icon", note: "A folder with the milkshake, in your accent colour, instead of the plain macFUSE icon.", info: Explain.text["volicon"]) {
                         HStack(spacing: 10) {
-                            if let img = NSImage(contentsOfFile: bundledVolumeIcon) {
-                                Image(nsImage: img).resizable().frame(width: 28, height: 28)
-                            }
-                            Toggle("", isOn: Binding(get: { !sm.s.volicon.isEmpty },
-                                                     set: { sm.s.volicon = $0 ? bundledVolumeIcon : "" }))
+                            Image(nsImage: NSImage(size: NSSize(width: 28, height: 28), flipped: false) { r in
+                                drawVolumeIcon(px: r.width); return true
+                            })
+                            Toggle("", isOn: Binding(get: { DriveIcon.shared.enabled && sm.s.volicon.isEmpty },
+                                                     set: { on in
+                                                         DriveIcon.shared.enabled = on
+                                                         if !sm.s.volicon.isEmpty { sm.s.volicon = "" }
+                                                     }))
                                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
                         }
                     }

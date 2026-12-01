@@ -54,7 +54,7 @@ enum Explain {
         "metrics": "Where JuiceFS serves its live statistics in Prometheus format. JuiceBar reads uploads, downloads, cache use and errors from here every two seconds, so changing it breaks JuiceBar's status unless both agree. Flag: --metrics.",
         "noappledouble": "On file systems without full extended-attribute support, macOS stores resource forks and Finder info in hidden ._ files next to each file. This option stops macOS from creating them. FUSE option: noappledouble.",
         "local": "Marks the volume as a local disk. Finder then shows it under Locations, and Spotlight may index it, which reads every file and can download a lot from S3. FUSE option: local.",
-        "volicon": "The icon Finder shows for the drive in the sidebar, on the desktop and in Get Info. JuiceBar ships a pink folder with the milkshake on it; off uses macFUSE's default. Takes effect after the mount restarts. FUSE option: volicon.",
+        "volicon": "JuiceBar keeps a .VolumeIcon.icns in the root of the drive and marks the drive as having a custom icon, like any disk. The icon is drawn in your macOS accent colour and is redrawn when you change it. It replaces macFUSE's volicon option, which could only show a fixed icon and needed a remount.",
         "volname": "The name Finder shows for the mounted drive. Empty uses the JuiceFS volume name. FUSE option: volname.",
         "extra": "Any other juicefs mount flags, passed as typed. Use this for options JuiceBar has no control for. See juicefs mount --help for the full list.",
 

@@ -83,7 +83,7 @@ struct Panel: View {
                     HStack {
                         Text(searchStatus).contentTransition(.numericText())
                         Spacer(minLength: 6)
-                        if hasQuery && !finder.hits.isEmpty { Text("↩ open  ⌘↩ show") }
+                        if hasQuery && !finder.hits.isEmpty { Text("↩ open  ⌘Y preview") }
                     }
                     .font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
                     .padding(.horizontal, 18).padding(.bottom, 6)
@@ -112,8 +112,9 @@ struct Panel: View {
         .animation(Motion.smooth, value: m.state)
         .animation(Motion.smooth, value: ui.searching)
         .animation(Motion.smooth, value: hasQuery)
-        .background(WindowReader { [ui] w in ui.window = w })
+        .background(WindowReader { [ui] w in ui.window = w; ui.preview.attach(to: w) })
         .onChange(of: ui.query) { _, q in finder.search(q) }
+        .onChange(of: finder.selectedHit) { _, hit in ui.preview.updateSelection(hit) }
         .onChange(of: ui.searching) { _, on in
             if on { finder.refresh(force: finder.indexed == 0); ui.beginSearch() }
         }
@@ -135,7 +136,10 @@ struct Panel: View {
                     editing: ui.window?.firstResponder is NSTextView, resultsFocused: ui.resultsFocused)
                 switch action {
                 case .focus: ui.beginSearch()
-                case .close: ui.endSearch()
+                case .close: if !ui.preview.close() { ui.endSearch() }
+                case .preview:
+                    guard let hit = finder.selectedHit else { return false }
+                    ui.preview.show(hit, from: ui.window)
                 case .move(let delta): finder.move(delta)
                 case .open(let reveal):
                     guard let hit = finder.selectedHit else { return false }
@@ -176,7 +180,8 @@ struct Panel: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(finder.hits.enumerated()), id: \.element.id) { i, h in
                                 SearchRow(hit: h, selected: i == finder.selected,
-                                          open: { finder.open(h) }, reveal: { finder.reveal(h) })
+                                          open: { finder.open(h) }, reveal: { finder.reveal(h) },
+                                          preview: { finder.selected = i; ui.preview.show(h, from: ui.window) })
                                     .id(h.id)
                             }
                         }
@@ -369,6 +374,7 @@ struct SearchRow: View {
     var selected = false
     let open: () -> Void
     let reveal: () -> Void
+    var preview: () -> Void = {}
     @StateObject private var h = HoverBox()
 
     private var symbol: String {
@@ -409,6 +415,7 @@ struct SearchRow: View {
         .contextMenu {
             Button("Open", action: open)
             Button("Show in Finder", action: reveal)
+            Button("Quick Look", action: preview)
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(hit.url.path, forType: .string)

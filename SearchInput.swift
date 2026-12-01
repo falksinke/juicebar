@@ -8,6 +8,7 @@ final class PanelUI: ObservableObject {
     weak var searchField: NSSearchField?
     weak var resultFocus: NSView?
     var keyMonitor: Any?
+    let preview = SearchPreviewController()
 
     var composing: Bool { (window?.firstResponder as? NSTextView)?.hasMarkedText() == true }
     var resultsFocused: Bool { resultFocus != nil && window?.firstResponder === resultFocus }
@@ -77,7 +78,7 @@ struct SearchResultFocus: NSViewRepresentable {
 
 /// Pure routing rules are shared by the event monitor and the headless search fixture.
 enum PanelSearchKey: Equatable {
-    case focus, close, move(Int), open(reveal: Bool), results, editor, type(String), none
+    case focus, close, preview, move(Int), open(reveal: Bool), results, editor, type(String), none
 
     static func route(code: UInt16, characters: String, command: Bool, control: Bool,
                       option: Bool, shift: Bool, searching: Bool, composing: Bool,
@@ -85,6 +86,8 @@ enum PanelSearchKey: Equatable {
         if composing { return .none }
         if command && !control && !option && characters.lowercased() == "f" { return .focus }
         if searching {
+            if command && !control && !option && characters.lowercased() == "y" { return .preview }
+            if code == 49 && resultsFocused && !command && !control && !option { return .preview }
             if code == 53 { return .close }
             if !command && !control && !option {
                 if code == 48 { return shift ? .editor : .results }

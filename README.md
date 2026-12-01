@@ -9,7 +9,7 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 - **Menu bar status.** Upload progress as a percentage of the bytes waiting to go to object storage, plus badges for downloading, errors and "not mounted".
 - **Panel.** Recently written files with their state (Queued, Uploading, Synced), an upload-volume bar and a pause/resume button for the mount.
 - **Window.** Overview tiles and a throughput chart, a full list of recent uploads, and settings in a sidebar layout.
-- **Full mount configuration.** Every useful `juicefs mount` option has a control: cache size, location, eviction and expiry; upload and download parallelism, limits, delays and timeouts; writeback; metadata backup interval and caching; subfolder and read-only mounts; Finder options such as hiding `._` files. Every setting has an (i) button that explains what it does and which flag it sets. Unknown flags are kept, and an Advanced page shows the exact command. Changes are saved to the launch agent and applied by restarting the mount.
+- **Full mount configuration.** Every useful `juicefs mount` option has a control: cache size, location, eviction and expiry; upload and download parallelism, limits, delays and timeouts; writeback; metadata backup interval and caching; subfolder and read-only mounts; Finder options such as hiding `._` files and a milkshake drive icon. Every setting has an (i) button that explains what it does and which flag it sets. Unknown flags are kept, and an Advanced page shows the exact command. Changes are saved to the launch agent and applied by restarting the mount.
 - **Start-up and mounting.** Mount, unmount and restart buttons; open JuiceBar at login; mount at login; restart the mount automatically if it stops. With no launch agent yet, enter a metadata URL and mount point and choose Create & Mount.
 - **Search every file.** The panel's search box fuzzy-matches the names of all files on the volume (type `dag18beg` to find `dag-018-begrippen.json`), using [nucleo](https://github.com/helix-editor/nucleo), the matcher from the Helix editor. Click a result or press ↩ to open it; ⌘↩ or the arrow reveals it in Finder. ↑ and ↓ move through the results. `node_modules`, `.git` and similar folders are left out.
 - **Light, dark or system appearance.**
@@ -46,6 +46,7 @@ The binary also has a few headless modes for development:
 
 - `--render-ui <prefix>` writes PNG previews of the panel and window pages.
 - `--render-icons <file.png>` renders every menu bar icon state.
+- `--render-volume-icon <dir.iconset>` writes the Finder drive icon (`VolumeIcon.icns`).
 - `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.
 - `--search-test [query]` times loading the file index and a few searches.

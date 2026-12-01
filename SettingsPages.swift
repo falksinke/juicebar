@@ -353,6 +353,17 @@ struct AdvancedPage: View {
                     InlineRow(title: "Name in Finder", note: "Empty uses the volume name.", info: Explain.text["volname"]) {
                         TextField("JuiceFS", text: $sm.s.volname).textFieldStyle(.roundedBorder).frame(width: 200)
                     }
+                    Divider().padding(.leading, 16)
+                    InlineRow(title: "Milkshake drive icon", note: "Shows the drive in Finder with a juice folder instead of the plain macFUSE icon.", info: Explain.text["volicon"]) {
+                        HStack(spacing: 10) {
+                            if let img = NSImage(contentsOfFile: bundledVolumeIcon) {
+                                Image(nsImage: img).resizable().frame(width: 28, height: 28)
+                            }
+                            Toggle("", isOn: Binding(get: { !sm.s.volicon.isEmpty },
+                                                     set: { sm.s.volicon = $0 ? bundledVolumeIcon : "" }))
+                                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        }
+                    }
                 }
             }
             SettingsGroup(title: "File system") { FlagCard(keys: ["enable-xattr", "hide-internal", "check-storage"], sm: sm) }

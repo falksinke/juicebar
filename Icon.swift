@@ -204,3 +204,80 @@ func writeAppIconset(_ dir: String) {
         }
     }
 }
+
+// MARK: - Drive icon
+
+/// Folder-shaped drive icon for Finder: a juice-pink macOS-style folder with the milkshake pressed into the front.
+func drawVolumeIcon(px: CGFloat) {
+    let u = px / 1024
+    func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect { NSRect(x: x * u, y: y * u, width: w * u, height: h * u) }
+
+    // Back panel with the tab
+    let back = NSBezierPath()
+    back.move(to: NSPoint(x: 90 * u, y: 200 * u))
+    back.line(to: NSPoint(x: 90 * u, y: 800 * u))
+    back.curve(to: NSPoint(x: 140 * u, y: 850 * u), controlPoint1: NSPoint(x: 90 * u, y: 828 * u), controlPoint2: NSPoint(x: 112 * u, y: 850 * u))
+    back.line(to: NSPoint(x: 380 * u, y: 850 * u))
+    back.curve(to: NSPoint(x: 440 * u, y: 815 * u), controlPoint1: NSPoint(x: 408 * u, y: 850 * u), controlPoint2: NSPoint(x: 424 * u, y: 838 * u))
+    back.line(to: NSPoint(x: 470 * u, y: 772 * u))
+    back.line(to: NSPoint(x: 884 * u, y: 772 * u))
+    back.curve(to: NSPoint(x: 934 * u, y: 722 * u), controlPoint1: NSPoint(x: 912 * u, y: 772 * u), controlPoint2: NSPoint(x: 934 * u, y: 750 * u))
+    back.line(to: NSPoint(x: 934 * u, y: 200 * u))
+    back.close()
+    NSGradient(colors: [NSColor(red: 0.86, green: 0.30, blue: 0.44, alpha: 1),
+                        NSColor(red: 0.93, green: 0.42, blue: 0.54, alpha: 1)])?.draw(in: back, angle: 90)
+
+    // Front panel with a soft shadow
+    let front = NSBezierPath(roundedRect: r(90, 150, 844, 600), xRadius: 52 * u, yRadius: 52 * u)
+    NSGraphicsContext.saveGraphicsState()
+    let sh = NSShadow(); sh.shadowColor = NSColor.black.withAlphaComponent(0.22)
+    sh.shadowBlurRadius = 18 * u; sh.shadowOffset = NSSize(width: 0, height: -6 * u); sh.set()
+    NSColor(red: 1.0, green: 0.60, blue: 0.67, alpha: 1).setFill(); front.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    NSGradient(colors: [NSColor(red: 1.00, green: 0.55, blue: 0.63, alpha: 1),
+                        NSColor(red: 1.00, green: 0.70, blue: 0.75, alpha: 1)])?.draw(in: front, angle: 90)
+    // highlight along the top edge
+    NSColor.white.withAlphaComponent(0.35).setStroke()
+    let edge = NSBezierPath(); edge.move(to: NSPoint(x: 140 * u, y: 746 * u)); edge.line(to: NSPoint(x: 884 * u, y: 746 * u))
+    edge.lineWidth = 6 * u; edge.stroke()
+
+    // Milkshake pressed into the front (thick strokes so it reads in the sidebar)
+    let s = 27 * u
+    let o = NSPoint(x: 512 * u - 8 * s, y: 440 * u - 9.2 * s)
+    func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: o.x + x * s, y: o.y + y * s) }
+    let ink = NSColor(red: 0.74, green: 0.14, blue: 0.31, alpha: 0.92)
+    ink.setStroke(); ink.setFill()
+    let glass = NSBezierPath()
+    glass.move(to: p(3.6, 1.6)); glass.line(to: p(12.4, 1.6))
+    glass.line(to: p(13.6, 9.8)); glass.line(to: p(2.4, 9.8)); glass.close()
+    glass.lineWidth = 1.5 * s; glass.lineJoinStyle = .round; glass.stroke()
+    let level = NSBezierPath()
+    level.move(to: p(4.3, 2.4)); level.line(to: p(11.7, 2.4))
+    level.line(to: p(12.3, 6.6)); level.line(to: p(3.7, 6.6)); level.close(); level.fill()
+    let dome = NSBezierPath()
+    dome.move(to: p(2.0, 10.0))
+    dome.curve(to: p(14.0, 10.0), controlPoint1: p(2.3, 14.6), controlPoint2: p(13.7, 14.6)); dome.close(); dome.fill()
+    let straw = NSBezierPath()
+    straw.move(to: p(9.2, 12.0)); straw.line(to: p(11.6, 17.0))
+    straw.lineWidth = 1.6 * s; straw.lineCapStyle = .round; straw.stroke()
+}
+
+/// Writes an .iconset for any drawing function.
+func writeIconset(_ dir: String, draw: (CGFloat) -> Void) {
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for base in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let px = base * scale
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            draw(CGFloat(px))
+            NSGraphicsContext.restoreGraphicsState()
+            let name = scale == 1 ? "icon_\(base)x\(base).png" : "icon_\(base)x\(base)@2x.png"
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name))
+        }
+    }
+}

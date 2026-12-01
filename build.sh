@@ -9,7 +9,7 @@ swiftc -parse-as-library -O \
   Core.swift Settings.swift Search.swift Explain.swift Icon.swift Motion.swift Panel.swift SettingsPages.swift MainWindow.swift main.swift \
   -o JuiceBar.app/Contents/MacOS/JuiceBar
 mkdir -p JuiceBar.app/Contents/Resources
-cp AppIcon.icns JuiceBar.app/Contents/Resources/AppIcon.icns
+cp AppIcon.icns VolumeIcon.icns JuiceBar.app/Contents/Resources/
 codesign -s - --force JuiceBar.app
 echo "Built JuiceBar.app"
 

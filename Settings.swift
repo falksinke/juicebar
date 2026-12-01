@@ -236,7 +236,18 @@ struct MountSettings: Equatable {
             if !v.isEmpty { fuse.append("volname=" + v) }
         }
     }
+    /// Path of the .icns Finder shows for the drive (macFUSE's volicon option). Empty uses the default.
+    var volicon: String {
+        get { fuse.first { $0.hasPrefix("volicon=") }.map { String($0.dropFirst(8)) } ?? "" }
+        set {
+            fuse.removeAll { $0.hasPrefix("volicon=") }
+            if !newValue.isEmpty { fuse.append("volicon=" + newValue) }
+        }
+    }
 }
+
+/// The drive icon shipped inside JuiceBar.app.
+var bundledVolumeIcon: String { Bundle.main.resourcePath.map { $0 + "/VolumeIcon.icns" } ?? "" }
 
 @MainActor
 final class SettingsModel: ObservableObject {

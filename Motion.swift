@@ -133,6 +133,95 @@ private struct TextLinkBody: View {
     }
 }
 
+// Tracks the actual hosting window, including MenuBarExtra's panel. An inactive
+// app can still have a visible panel; application activation is not a visibility test.
+private final class MotionVisibilityBox: ObservableObject {
+    @Published var visible = false
+}
+
+private struct MotionVisibility: NSViewRepresentable {
+    let visibility: MotionVisibilityBox
+
+    func makeNSView(context: Context) -> MotionVisibilityView {
+        let view = MotionVisibilityView()
+        view.visibility = visibility
+        return view
+    }
+
+    func updateNSView(_ view: MotionVisibilityView, context: Context) {
+        guard view.visibility !== visibility else { return }
+        view.visibility = visibility
+        view.refresh()
+    }
+}
+
+private final class MotionVisibilityView: NSView {
+    weak var visibility: MotionVisibilityBox?
+    private weak var observedWindow: NSWindow?
+    private weak var observedClip: NSClipView?
+    private var refreshPending = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observeVisibility()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        observeVisibility()
+    }
+
+    private func observeVisibility() {
+        let clip = window == nil ? nil : enclosingScrollView?.contentView
+        guard window !== observedWindow || clip !== observedClip else { refresh(); return }
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        observedWindow = window
+        observedClip = clip
+        if let window {
+            for name in [NSWindow.didChangeOcclusionStateNotification,
+                         NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+                         NSWindow.didResizeNotification] {
+                center.addObserver(self, selector: #selector(refresh), name: name, object: window)
+            }
+            for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+                center.addObserver(self, selector: #selector(refresh), name: name, object: NSApp)
+            }
+            if let clip {
+                clip.postsBoundsChangedNotifications = true
+                center.addObserver(self, selector: #selector(refresh), name: NSView.boundsDidChangeNotification, object: clip)
+            }
+        }
+        refresh()
+    }
+
+    override func viewDidHide() { super.viewDidHide(); refresh() }
+    override func viewDidUnhide() { super.viewDidUnhide(); refresh() }
+    override func layout() { super.layout(); refresh() }
+
+    private var motionVisible: Bool {
+        window.map {
+            $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
+                && !NSApp.isHidden && !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+        } ?? false
+    }
+
+    @objc func refresh() {
+        guard !refreshPending, let visibility, motionVisible != visibility.visible else { return }
+        refreshPending = true
+        // Window callbacks can arrive during SwiftUI layout; publish afterwards.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.refreshPending = false
+            guard let visibility = self.visibility else { return }
+            let visible = self.motionVisible
+            if visible != visibility.visible { visibility.visible = visible }
+        }
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+}
+
 // MARK: - Milkshake
 
 final class Shaker: ObservableObject { @Published var count = 0 }
@@ -143,9 +232,25 @@ struct Milkshake: View {
     var size: CGFloat = 20
     var tint: Color? = nil
     @StateObject private var s = Shaker()
-    var body: some View {
+    @StateObject private var visibility = MotionVisibilityBox()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var glyph: some View {
         Image(nsImage: milkshakeImage(state, size: size)).renderingMode(.template)
             .foregroundStyle(tint ?? .primary)
+    }
+
+    var body: some View {
+        Group {
+            if visibility.visible && !reduceMotion { animatedGlyph } else { glyph }
+        }
+        .background(MotionVisibility(visibility: visibility).allowsHitTesting(false))
+        .contentShape(Rectangle())
+        .onTapGesture { if visibility.visible && !reduceMotion { s.count += 1 } }
+    }
+
+    private var animatedGlyph: some View {
+        glyph
             .keyframeAnimator(initialValue: 0.0, trigger: s.count) { c, a in
                 c.rotationEffect(.degrees(a), anchor: .bottom)
             } keyframes: { _ in
@@ -157,7 +262,7 @@ struct Milkshake: View {
                     CubicKeyframe(0, duration: 0.14)
                 }
             }
-            .keyframeAnimator(initialValue: 1.0, trigger: Motion.reduce ? Monitor.State.idle : state) { c, v in
+            .keyframeAnimator(initialValue: 1.0, trigger: state) { c, v in
                 c.scaleEffect(v)
             } keyframes: { _ in
                 KeyframeTrack {
@@ -165,8 +270,6 @@ struct Milkshake: View {
                     SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { if !Motion.reduce { s.count += 1 } }
     }
 }
 
@@ -176,19 +279,23 @@ struct Milkshake: View {
 struct VolumeBar: View {
     let value: Double
     var active: Bool = true
+    @StateObject private var visibility = MotionVisibilityBox()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         GeometryReader { g in
             let w = max(4, g.size.width * min(max(value, 0), 1))
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.10))
                 Capsule().fill(Color.primary.opacity(0.55))
-                    .overlay { if active && !Motion.reduce { Sheen() } }
+                    .overlay { if active && visibility.visible && !reduceMotion { Sheen() } }
                     .clipShape(Capsule())
                     .frame(width: w)
             }
         }
         .frame(height: 4)
-        .animation(Motion.fill, value: value)
+        .background(MotionVisibility(visibility: visibility).allowsHitTesting(false))
+        .animation(visibility.visible && !reduceMotion ? Motion.fill : nil, value: value)
     }
 }
 

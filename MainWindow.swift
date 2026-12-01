@@ -290,12 +290,14 @@ struct UploadsPage: View {
                         .font(.system(size: 13)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 90)
                 } else {
-                    ForEach(Array(shown.prefix(300).enumerated()), id: \.element.id) { i, f in
-                        VStack(spacing: 0) {
-                            if i > 0 { Divider().padding(.leading, 16) }
-                            UploadRow(file: f, state: m.fileState(f))
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shown.prefix(300).enumerated()), id: \.element.id) { i, f in
+                            VStack(spacing: 0) {
+                                if i > 0 { Divider().padding(.leading, 16) }
+                                UploadRow(file: f, state: m.fileState(f))
+                            }
+                            .transition(Motion.rowTransition)
                         }
-                        .transition(Motion.rowTransition)
                     }
                 }
             }

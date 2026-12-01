@@ -136,6 +136,17 @@ struct JuiceBarApp: App {
             MainActor.assumeIsolated { Preview.renderIcons(path: args[i + 1]) }
             exit(0)
         }
+        // Turns the myspace passage on or off for every installed agent tool and prints the result.
+        if let i = args.firstIndex(of: "--agent-instructions"), i + 1 < args.count, ["on", "off"].contains(args[i + 1]) {
+            MainActor.assumeIsolated {
+                let a = AgentInstructions(), on = args[i + 1] == "on"
+                for t in AgentInstructions.Tool.allCases where a.installed(t) || a.enabled.contains(t) {
+                    a.set(t, on)
+                    print("\(t.rawValue): \(a.enabled.contains(t) ? "on" : "off")\(a.error.map { " (" + $0 + ")" } ?? "")  \(t.path)")
+                }
+            }
+            exit(0)
+        }
         // Switches every agent tool on and off in a copy of the real files and checks nothing else changed.
         if let i = args.firstIndex(of: "--agent-instructions-test"), i + 1 < args.count {
             MainActor.assumeIsolated {

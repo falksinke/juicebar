@@ -56,4 +56,5 @@ The binary also has a few headless modes for development:
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.
 - `--search-test [query]` times loading the file index and a few searches.
 - `--badge-status-test` samples the live metadata, staging queue and upload gauge, and prints path counts and examples without opening Finder or publishing a snapshot.
+- `--agent-instructions on|off` adds or removes the myspace passage in every installed coding agent's global instructions.
 - `--watch-test` prints file events on the mount for 12 seconds.

@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 
 /// Draws the milkshake glyph into the current context, in an 18x18 design grid scaled by `s`.
@@ -92,6 +93,34 @@ func milkshakeImage(_ state: Monitor.State, size: CGFloat = 18) -> NSImage {
     }
     img.isTemplate = true
     return img
+}
+
+@MainActor
+final class MenuBarStatus: ObservableObject {
+    private struct Key: Hashable {
+        let state: Monitor.State
+        let text: String?
+    }
+
+    @Published private var key = Key(state: .notMounted, text: "Off")
+    private var images: [Key: NSImage] = [:]
+
+    func update(_ state: Monitor.State, text: String?) {
+        let next = Key(state: state, text: text)
+        if key != next { key = next }
+    }
+
+    var image: NSImage {
+        if let image = images[key] { return image }
+        let image = menuBarImage(key.state, text: key.text)
+        images[key] = image
+        return image
+    }
+}
+
+struct MenuBarLabel: View {
+    @ObservedObject var status: MenuBarStatus
+    var body: some View { Image(nsImage: status.image) }
 }
 
 /// Menu bar image: glyph plus optional short status text (e.g. "42%"), as one template image.

@@ -208,10 +208,10 @@ struct OverviewPage: View {
 }
 
 struct ThroughputChart: View {
-    let history: [RatePoint]
+    @ObservedObject var history: RateHistory
     var body: some View {
         Chart {
-            ForEach(history) { p in
+            ForEach(history.points) { p in
                 LineMark(x: .value("Time", p.t), y: .value("MB/s", p.up / 1_048_576),
                          series: .value("Direction", "Upload"))
                     .foregroundStyle(by: .value("Direction", "Upload"))

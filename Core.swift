@@ -64,7 +64,7 @@ final class AppearanceModel: ObservableObject {
 
 // MARK: - Metrics
 
-struct Snapshot: Sendable {
+struct Snapshot: Equatable, Sendable {
     var reachable = false
     var putBytes = 0.0
     var getBytes = 0.0
@@ -171,12 +171,24 @@ struct RatePoint: Identifiable {
 }
 
 @MainActor
+final class RateHistory: ObservableObject {
+    private(set) var points: [RatePoint] = []
+
+    func append(_ point: RatePoint) {
+        objectWillChange.send()
+        if points.count == 90 { points.removeFirst() }
+        points.append(point)
+    }
+}
+
+@MainActor
 final class Monitor: ObservableObject {
     @Published var snap = Snapshot()
     @Published var upRate = 0.0
     @Published var downRate = 0.0
     @Published var files: [FileEntry] = []
-    @Published var history: [RatePoint] = []
+    let history = RateHistory()
+    let menuStatus = MenuBarStatus()
     @Published var busy = false
     @Published var batchDone = 0.0
     @Published var batchTotal = 0.0
@@ -284,7 +296,7 @@ final class Monitor: ObservableObject {
         files = next
     }
 
-    private var failedPolls = 0
+    private var pollInFlight = false
 
     /// Whether a path is a mount point, read from the kernel's mount table without touching the volume.
     nonisolated static func inMountTable(_ path: String) -> Bool {
@@ -300,51 +312,67 @@ final class Monitor: ObservableObject {
     }
 
     func poll() {
-        guard let url = URL(string: "http://\(metricsAddr)/metrics") else { return }
+        guard !pollInFlight, let url = URL(string: "http://\(metricsAddr)/metrics") else { return }
+        pollInFlight = true
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
         URLSession.shared.dataTask(with: req) { data, _, _ in
             let parsed = data.flatMap { String(data: $0, encoding: .utf8) }.map(parseMetrics)
-            Task { @MainActor in self.apply(parsed) }
+            Task { @MainActor in
+                self.pollInFlight = false
+                self.apply(parsed)
+            }
         }.resume()
     }
 
     private func apply(_ parsed: Snapshot?) {
         badges?.metrics(parsed)
+        defer { menuStatus.update(state, text: menuText) }
         guard let s = parsed else {
             // A busy mount can answer slowly. Keep the last state while the volume is still in the
             // mount table, and only report "not mounted" after it's gone or ~30 s without answers.
-            failedPolls += 1
-            if snap.reachable && failedPolls < 15 && Self.inMountTable(mountPath) { return }
-            snap = Snapshot(); upRate = 0; downRate = 0; last = nil
-            batchDone = 0; batchTotal = 0
+            if let (_, time) = last, Date().timeIntervalSince(time) < 30, Self.inMountTable(mountPath) { return }
+            let offline = Snapshot()
+            if snap != offline { snap = offline }
+            if upRate != 0 { upRate = 0 }
+            if downRate != 0 { downRate = 0 }
+            if batchDone != 0 { batchDone = 0 }
+            if batchTotal != 0 { batchTotal = 0 }
+            last = nil
             return
         }
-        failedPolls = 0
         let now = Date()
         var putDelta = 0.0
+        var upload = 0.0
+        var download = 0.0
         if let (prev, t) = last, now.timeIntervalSince(t) > 0.1, s.uptime >= prev.uptime {
             let dt = now.timeIntervalSince(t)
             putDelta = max(0, s.putBytes - prev.putBytes)
-            upRate = putDelta / dt
-            downRate = max(0, (s.getBytes - prev.getBytes) / dt)
-        } else { upRate = 0; downRate = 0 }
+            upload = putDelta / dt
+            download = max(0, (s.getBytes - prev.getBytes) / dt)
+        }
+        if upRate != upload { upRate = upload }
+        if downRate != download { downRate = download }
 
         // Upload volume for the current batch: bytes already sent vs. sent + still waiting.
         let pendingBytes = max(s.stagingBytes, s.uploading * 4_194_304)
         if pendingBytes > 0 || putDelta > 0 {
             idlePolls = 0
-            batchDone += putDelta
-            batchTotal = batchDone + pendingBytes
+            let done = batchDone + putDelta
+            if batchDone != done { batchDone = done }
+            let total = done + pendingBytes
+            if batchTotal != total { batchTotal = total }
         } else {
             idlePolls += 1
-            if idlePolls >= 3 { batchDone = 0; batchTotal = 0 } // batch finished; reset after ~6s
+            if idlePolls >= 3 {
+                if batchDone != 0 { batchDone = 0 }
+                if batchTotal != 0 { batchTotal = 0 }
+            }
         }
 
         last = (s, now)
-        snap = s
+        if snap != s { snap = s }
         history.append(RatePoint(t: now, up: upRate, down: downRate))
-        if history.count > 90 { history.removeFirst(history.count - 90) }
     }
 
     // MARK: State

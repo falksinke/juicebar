@@ -31,14 +31,12 @@ enum Preview {
         mon.files = names.map { n in
             FileEntry(id: mountPath + n.1 + "/" + n.0, name: n.0, modified: now.addingTimeInterval(n.2), size: n.3)
         }
-        var hist: [RatePoint] = []
         for n in 0..<60 {
             let t: Date = now.addingTimeInterval(Double(n - 60) * 2.0)
             let up: Double = abs(sin(Double(n) / 6.0)) * 4_000_000.0
             let down: Double = (n % 17 == 0) ? 900_000.0 : 0.0
-            hist.append(RatePoint(t: t, up: up, down: down))
+            mon.history.append(RatePoint(t: t, up: up, down: down))
         }
-        mon.history = hist
         return mon
     }
 
@@ -120,7 +118,7 @@ nonisolated(unsafe) var _testWatcher: FileWatcher?
 
 @main
 struct JuiceBarApp: App {
-    @StateObject private var monitor = Monitor()
+    private static let monitor = Monitor()
     @StateObject private var winUI = WindowUI()
     @StateObject private var sm = SettingsModel()
 
@@ -198,10 +196,11 @@ struct JuiceBarApp: App {
     }
 
     var body: some Scene {
+        let monitor = Self.monitor
         MenuBarExtra {
             Panel(m: monitor, winUI: winUI)
         } label: {
-            Image(nsImage: menuBarImage(monitor.state, text: monitor.menuText))
+            MenuBarLabel(status: monitor.menuStatus)
         }
         .menuBarExtraStyle(.window)
 

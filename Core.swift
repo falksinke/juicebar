@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.9.1"
+let appVersion = "0.9.2"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -270,10 +270,25 @@ final class Monitor: ObservableObject {
         files = next
     }
 
+    private var failedPolls = 0
+
+    /// Whether a path is a mount point, read from the kernel's mount table without touching the volume.
+    nonisolated static func inMountTable(_ path: String) -> Bool {
+        var list: UnsafeMutablePointer<statfs>?
+        let n = getmntinfo(&list, MNT_NOWAIT)
+        guard n > 0, let list else { return false }
+        let target = (path as NSString).standardizingPath
+        for i in 0..<Int(n) {
+            let on = withUnsafeBytes(of: list[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            if on == target { return true }
+        }
+        return false
+    }
+
     func poll() {
         guard let url = URL(string: "http://\(metricsAddr)/metrics") else { return }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 1.5
+        req.timeoutInterval = 6
         URLSession.shared.dataTask(with: req) { data, _, _ in
             let parsed = data.flatMap { String(data: $0, encoding: .utf8) }.map(parseMetrics)
             Task { @MainActor in self.apply(parsed) }
@@ -282,10 +297,15 @@ final class Monitor: ObservableObject {
 
     private func apply(_ parsed: Snapshot?) {
         guard let s = parsed else {
+            // A busy mount can answer slowly. Keep the last state while the volume is still in the
+            // mount table, and only report "not mounted" after it's gone or ~30 s without answers.
+            failedPolls += 1
+            if snap.reachable && failedPolls < 15 && Self.inMountTable(mountPath) { return }
             snap = Snapshot(); upRate = 0; downRate = 0; last = nil
             batchDone = 0; batchTotal = 0
             return
         }
+        failedPolls = 0
         let now = Date()
         var putDelta = 0.0
         if let (prev, t) = last, now.timeIntervalSince(t) > 0.1, s.uptime >= prev.uptime {

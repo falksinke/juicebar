@@ -53,6 +53,25 @@ The helper prints the resulting path. It defaults to `~/JuiceFS` and `juicefs` o
 
 Close writers before cloning a repository. A self-contained checkout keeps its history. The helper rejects a top-level linked worktree, a checkout with linked worktrees, an explicit worktree location or an alternate object store. Inspect nested repositories, submodules, and symlinks before running tools in the copy. Absolute links to Mac-local folders still refer to the original project. A Git fsmonitor daemon belongs to its checkout. For an independent first status without starting one, use `git -c core.fsmonitor=false status` in the clone.
 
+## Read status from a script
+
+```sh
+/Applications/JuiceBar.app/Contents/MacOS/JuiceBar --status --json
+```
+
+The command prints one JSON object and exits. It reads the kernel mount table, samples the configured metrics endpoint twice about 0.5 seconds apart, and checks at most the last 512 KiB of each configured local mount log for a confirmed metadata backup. It also works when the menu bar app is closed and never walks the volume or opens the metadata database.
+
+| JSON field | Meaning |
+|---|---|
+| `mounted`, `reachable` | Whether the configured path is mounted and whether its JuiceFS metrics answered, independently |
+| `uploadBytesPerSecond`, `downloadBytesPerSecond` | Observed PUT and GET byte rates between samples from the same mount process |
+| `stagingBytes`, `stagingBlocks` | Current local writeback queue gauges |
+| `pendingUploads` | Boolean. True when a queue or upload gauge shows work, false when all required gauges confirm empty |
+| `lastMetadataBackup` | Most recent confirmed backup time as an ISO 8601 UTC timestamp |
+| `errorsInSession` | Cumulative object-request and staging errors reported by the current mount process |
+
+Unknown measurements are JSON `null`. An unreachable endpoint still produces a valid status object and a successful exit.
+
 ## Build
 
 Requires macOS 14 or later, the Xcode command line tools and Rust (`brew install rust`). No Xcode project is needed.

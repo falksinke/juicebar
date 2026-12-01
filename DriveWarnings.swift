@@ -5,7 +5,7 @@ import SwiftUI
 /// The gauge resets on mount restart. Recover the most recent success from the launch
 /// agent's own log, reading backwards in blocks until we find a complete timestamp.
 enum BackupHistory {
-    static func latest(in path: String, settings: MountSettings) -> Date? {
+    static func latest(in path: String, settings: MountSettings, maximumBytes: UInt64 = .max) -> Date? {
         // Only associate a success with a process whose own startup records name this
         // mount and this local metadata database. Other deployments use the live gauge.
         guard settings.metaURL.hasPrefix("sqlite3://"), !settings.metaURL.contains("?") else { return nil }
@@ -21,8 +21,9 @@ enum BackupHistory {
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy/MM/dd HH:mm:ss"
         var fragment = Data()
-        while offset > 0 {
-            let count = min(offset, 65_536)
+        let lowerBound = offset - min(offset, maximumBytes)
+        while offset > lowerBound {
+            let count = min(offset - lowerBound, 65_536)
             offset -= count
             guard (try? file.seek(toOffset: offset)) != nil,
                   var data = try? file.read(upToCount: Int(count)), !data.isEmpty else { return nil }

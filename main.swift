@@ -166,6 +166,25 @@ nonisolated(unsafe) var _testWatcher: FileWatcher?
 // MARK: - App
 
 @main
+enum JuiceBarEntry {
+    @MainActor static func main() {
+        let args = Array(CommandLine.arguments.dropFirst())
+        if args.contains("--status") {
+            guard args == ["--status", "--json"] else {
+                FileHandle.standardError.write(Data("Usage: JuiceBar --status --json\n".utf8))
+                exit(64)
+            }
+            do { try DriveStatus.run() }
+            catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+            return
+        }
+        JuiceBarApp.main()
+    }
+}
+
 struct JuiceBarApp: App {
     @NSApplicationDelegateAdaptor(JuiceBarAppDelegate.self) private var delegate
     private static let monitor = Monitor()

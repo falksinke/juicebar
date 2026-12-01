@@ -320,9 +320,13 @@ final class Monitor: ObservableObject {
 
     /// Whether a path is a mount point, read from the kernel's mount table without touching the volume.
     nonisolated static func inMountTable(_ path: String) -> Bool {
+        mountTableStatus(path) == true
+    }
+
+    nonisolated static func mountTableStatus(_ path: String) -> Bool? {
         var list: UnsafeMutablePointer<statfs>?
         let n = getmntinfo(&list, MNT_NOWAIT)
-        guard n > 0, let list else { return false }
+        guard n > 0, let list else { return nil }
         let target = (path as NSString).standardizingPath
         for i in 0..<Int(n) {
             let on = withUnsafeBytes(of: list[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }

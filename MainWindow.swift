@@ -579,6 +579,8 @@ struct MainWindow: View {
                 .animation(Motion.smooth ?? .easeOut(duration: 0.15), value: winUI.page)
             }
             .background(Palette.contentBackground)
+            .toolbarBackground(Palette.contentBackground, for: .windowToolbar)
+            .toolbarBackground(.visible, for: .windowToolbar)
         }
         .onAppear { sm.reload(); AppearanceModel.shared.apply() }
     }

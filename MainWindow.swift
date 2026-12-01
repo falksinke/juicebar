@@ -237,9 +237,12 @@ struct UploadRow: View {
             }
             Spacer(minLength: 16)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(state).font(.system(size: 13)).foregroundStyle(.secondary)
-                    .contentTransition(.interpolate)
-                    .animation(Motion.smooth, value: state)
+                HStack(spacing: 5) {
+                    if state == "Synced" { SyncedCheck() }
+                    Text(state).font(.system(size: 13)).foregroundStyle(.secondary)
+                        .contentTransition(.interpolate)
+                }
+                .animation(Motion.smooth, value: state)
                 Text(ago(file.modified)).font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }

@@ -9,15 +9,35 @@ struct FileRow: View {
             Text(name).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 12)
             if state == "Synced" {
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                SyncedCheck()
             }
-            Text(state).foregroundStyle(.secondary)
+            Text(state).foregroundStyle(state == "Synced" ? .secondary : .primary)
                 .contentTransition(.interpolate)
         }
         .font(.system(size: 12))
         .animation(Motion.smooth, value: state)
+    }
+}
+
+/// The checkmark pops in with a bouncy spring and a short green flash whenever it appears:
+/// when a row turns Synced, and when a freshly synced row slides in. Busy uploads look busy.
+struct SyncedCheck: View {
+    final class Box: ObservableObject { @Published var popped = false; @Published var flash = false }
+    @StateObject private var b = Box()
+    var body: some View {
+        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+            .foregroundStyle(b.flash ? AnyShapeStyle(Color.green) : AnyShapeStyle(.tertiary))
+            .scaleEffect(b.popped ? 1 : 0.1)
+            .background(Circle().fill(Color.green.opacity(b.flash ? 0.22 : 0)).frame(width: 16, height: 16)
+                .scaleEffect(b.flash ? 1 : 0.4))
+            .onAppear {
+                guard !Motion.reduce else { b.popped = true; return }
+                b.flash = true
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.42)) { b.popped = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    withAnimation(.easeOut(duration: 0.5)) { b.flash = false }
+                }
+            }
     }
 }
 

@@ -1,5 +1,8 @@
 import AppKit
 import FinderSync
+import os
+
+private let log = Logger(subsystem: "com.falksinke.juicebar.finder", category: "badges")
 
 /// Finder consumes only JuiceBar's published status file. URLs are handled lexically;
 /// the extension never enumerates, stats, or reads the mounted filesystem.
@@ -29,6 +32,7 @@ final class FinderSync: FIFinderSync {
             self, selector: #selector(applicationTerminated(_:)),
             name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         reload(force: true)
+        log.notice("started, watching \(self.monitoredMountPath ?? "nothing (no status yet)", privacy: .public)")
         // The atomic snapshot changes at a different inode, so a vnode watcher is
         // inappropriate. Slow stat checks recover a missed distributed notification.
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -83,7 +87,8 @@ final class FinderSync: FIFinderSync {
     @objc private func applicationTerminated(_ notification: Notification) {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier == snapshot?.publisherPID else { return }
-        clear()
+        snapshot = nil
+        for url in requestedURLs.union(observedDirectories) { controller.setBadgeIdentifier("", for: url) }
     }
 
     private func publisherIsRunning(_ value: BadgeSnapshot) -> Bool {
@@ -92,7 +97,10 @@ final class FinderSync: FIFinderSync {
     }
 
     private func reload(force: Bool = false) {
-        if let snapshot, !publisherIsRunning(snapshot) { clear() }
+        if let current = snapshot, !publisherIsRunning(current) {
+            snapshot = nil
+            for url in requestedURLs.union(observedDirectories) { controller.setBadgeIdentifier("", for: url) }
+        }
         guard let snapshotURL = BadgeSnapshot.fileURL,
               let attributes = try? FileManager.default.attributesOfItem(atPath: snapshotURL.path),
               let modified = attributes[.modificationDate] as? Date,
@@ -104,8 +112,7 @@ final class FinderSync: FIFinderSync {
         guard force || stamp != nextStamp else { return }
         guard let data = try? Data(contentsOf: snapshotURL),
               let value = try? JSONDecoder().decode(BadgeSnapshot.self, from: data),
-              value.enabled, value.mount.hasPrefix("/"), value.mount != "/",
-              publisherIsRunning(value) else {
+              value.enabled, value.mount.hasPrefix("/"), value.mount != "/" else {
             clear()
             return
         }
@@ -114,9 +121,21 @@ final class FinderSync: FIFinderSync {
             clear()
             return
         }
+        // JuiceBar not running (or just restarting): keep watching the mount so Finder keeps
+        // asking for badges, but show none until a fresh snapshot arrives.
+        guard publisherIsRunning(value) else {
+            if monitoredMountPath != mount.path {
+                monitoredMountPath = mount.path
+                controller.directoryURLs = [mount]
+            }
+            snapshot = nil
+            stamp = nil
+            for url in requestedURLs.union(observedDirectories) { controller.setBadgeIdentifier("", for: url) }
+            return
+        }
         let mountChanged = monitoredMountPath != mount.path
         let changed = snapshot?.generation != value.generation
-        if mountChanged { clear() }
+        if mountChanged { clear(); monitoredMountPath = nil }
         snapshot = value
         monitoredMountPath = mount.path
         stamp = nextStamp
@@ -208,8 +227,27 @@ final class FinderSync: FIFinderSync {
         }
     }
 
+    /// Badges cross to Finder over XPC, so they must be real bitmaps, not lazily drawn images.
     private static func image(for state: BadgeState) -> NSImage {
-        NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+        let image = NSImage(size: NSSize(width: 18, height: 18))
+        for scale in [1, 2] {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 18 * scale, pixelsHigh: 18 * scale,
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+            rep.size = NSSize(width: 18, height: 18)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            ctx.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            draw(state)
+            NSGraphicsContext.restoreGraphicsState()
+            image.addRepresentation(rep)
+        }
+        return image
+    }
+
+    private static func draw(_ state: BadgeState) {
+        do {
             let color: NSColor
             switch state {
             case .synced: color = .systemGreen
@@ -240,7 +278,6 @@ final class FinderSync: FIFinderSync {
                 mark.line(to: NSPoint(x: 13, y: 9))
             }
             mark.stroke()
-            return true
         }
     }
 }

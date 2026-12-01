@@ -41,6 +41,24 @@ final class WindowUI: ObservableObject {
     ]
 }
 
+// MARK: - Colours
+
+enum Palette {
+    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        func c(_ hex: UInt32) -> NSColor {
+            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        return Color(nsColor: NSColor(name: nil) { a in
+            a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? c(dark) : c(light)
+        })
+    }
+    /// Window content area: #F6F6F6 in light mode.
+    static let contentBackground = dynamic(light: 0xF6F6F6, dark: 0x232323)
+    /// Sidebar labels: #494949 in light mode.
+    static let sidebarText = dynamic(light: 0x494949, dark: 0xD4D4D4)
+}
+
 // MARK: - Shared pieces
 
 struct Card<Content: View>: View {
@@ -536,7 +554,7 @@ struct MainWindow: View {
                                         .font(.system(size: 15, weight: .light))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 20)
-                                    Text(p.rawValue).font(.system(size: 13))
+                                    Text(p.rawValue).font(.system(size: 13)).foregroundStyle(Palette.sidebarText)
                                 }
                                 .padding(.vertical, 5)
                                 .tag(p)
@@ -551,8 +569,8 @@ struct MainWindow: View {
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     PageContent(page: winUI.page, m: m, sm: sm)
-                        .padding(28)
-                        .frame(maxWidth: 760, alignment: .leading)
+                        .padding(.vertical, 28).padding(.leading, 44).padding(.trailing, 32)
+                        .frame(maxWidth: 780, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .id(winUI.page)
                         .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)),
@@ -560,7 +578,7 @@ struct MainWindow: View {
                 }
                 .animation(Motion.smooth ?? .easeOut(duration: 0.15), value: winUI.page)
             }
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Palette.contentBackground)
         }
         .onAppear { sm.reload(); AppearanceModel.shared.apply() }
     }

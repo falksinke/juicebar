@@ -68,7 +68,7 @@ enum Preview {
         write(NetworkPage(m: up, sm: sm).padding(28), to: prefix + "-network.png", width: 720, dark: false)
         write(MetadataPage(m: up, sm: sm).padding(28), to: prefix + "-metadata.png", width: 720, dark: false)
         write(AdvancedPage(m: up, sm: sm).padding(28), to: prefix + "-advanced.png", width: 720, dark: false)
-        write(DeveloperPage(m: up, sm: sm).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
+        write(DeveloperPage(m: up, sm: sm, sample: true).padding(28), to: prefix + "-developer.png", width: 720, dark: false)
         let hits = ["leadership-academy/README.md", "project-management-academy/site/begrippen.js",
                     "project-management-academy/work/concepten", "codex-offload/notes/dag-018-begrippen.json", "visuals-work/cover.png"]
             .enumerated().map { SearchHit(id: UInt32($0.offset), path: $0.element, isFolder: !$0.element.contains(".")) }
@@ -193,7 +193,7 @@ struct JuiceBarApp: App {
             _testWatcher = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(0) }
         }
-        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start() }
+        DispatchQueue.main.async { AppearanceModel.shared.apply(); DriveIcon.shared.start(); OfflinePins.shared.start() }
     }
 
     var body: some Scene {
@@ -207,9 +207,10 @@ struct JuiceBarApp: App {
 
         Window("JuiceBar", id: "main") {
             MainWindow(m: monitor, winUI: winUI, sm: sm)
-                .handlesExternalEvents(preferring: ["uploads", "clone"], allowing: ["uploads", "clone"])
+                .handlesExternalEvents(preferring: ["uploads", "clone", "offline"], allowing: ["uploads", "clone", "offline"])
                 .onOpenURL { url in
                     guard url == URL(string: "juicebar://uploads") else {
+                        if url.host == "offline" { winUI.query = ""; winUI.page = .developer }
                         FinderActions.handle(url)
                         return
                     }
@@ -218,7 +219,7 @@ struct JuiceBarApp: App {
                     NSApp.activate(ignoringOtherApps: true)
                 }
         }
-        .handlesExternalEvents(matching: ["uploads", "clone"])
+        .handlesExternalEvents(matching: ["uploads", "clone", "offline"])
         .defaultSize(width: 960, height: 680)
     }
 }

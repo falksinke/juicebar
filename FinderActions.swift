@@ -3,11 +3,20 @@ import AppKit
 enum FinderActions {
     @MainActor static func handle(_ url: URL) {
         guard let request = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              request.scheme == "juicebar", request.host == "clone",
+              request.scheme == "juicebar", ["clone", "offline"].contains(request.host),
               let path = request.queryItems?.first(where: { $0.name == "path" })?.value else { return }
         let settings = MountSettings.load()
         do {
             _ = try DriveCommand.checkedPath(path, mount: settings.mountPoint)
+            if request.host == "offline" {
+                let alert = NSAlert()
+                alert.messageText = "Make available offline?"
+                alert.informativeText = "Add \(path) to your offline projects and download its blocks to this Mac."
+                alert.addButton(withTitle: "Add Project")
+                alert.addButton(withTitle: "Cancel")
+                if alert.runModal() == .alertFirstButtonReturn { OfflinePins.shared.pin(path: path) }
+                return
+            }
             let confirm = NSAlert()
             confirm.messageText = "Clone instantly?"
             confirm.informativeText = "Create a numbered sibling of \(path)? Any symlinks in the copy will still point to their original targets."

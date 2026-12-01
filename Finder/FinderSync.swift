@@ -209,6 +209,7 @@ final class FinderSync: FIFinderSync {
         guard !urls.isEmpty else { return nil }
         let menu = NSMenu()
         if urls.count == 1, let url = urls.first, relativePath(for: url) != "" {
+            if url.hasDirectoryPath { addAction("Make Available Offline", host: "offline", path: url.path, to: menu) }
             addAction("Clone Instantly", host: "clone", path: url.path, to: menu)
         }
         let copy = NSMenuItem(title: "Copy Path", action: #selector(copyPaths(_:)), keyEquivalent: "")

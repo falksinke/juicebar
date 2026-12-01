@@ -4,6 +4,8 @@ import SwiftUI
 /// or, for settings that aren't flags, by a short name.
 enum Explain {
     static let text: [String: String] = [
+        "offline-projects": "Adds the selected folder to your list and runs juicefs warmup. JuiceBar checks cache and disk headroom before downloading and reports coverage afterwards. JuiceFS can evict or expire these blocks. Refresh before disconnecting. Removing a pin leaves cached blocks available.",
+        "offline-daily": "Attempts each pinned project once a day while JuiceBar and the mount are running. Refresh retries immediately. Oversized projects wait for confirmation. Daily refresh does not wake your Mac.",
         // Cache
         "cache-size": "How much of this Mac's disk JuiceFS may use to keep blocks it has read or written. Files in the cache open at disk speed; everything else comes from S3 first. When the cache is full, older blocks are removed to make room. Flag: --cache-size (default 100 GB).",
         "free-space-ratio": "JuiceFS stops adding to the cache when the disk holding it has less than this share free, and starts removing cached blocks to get back above it. This keeps the cache from filling your Mac's disk. Flag: --free-space-ratio (default 10%).",

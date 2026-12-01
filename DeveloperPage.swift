@@ -46,6 +46,7 @@ final class TrashModel: ObservableObject {
 struct DeveloperPage: View {
     @ObservedObject var m: Monitor
     @ObservedObject var sm: SettingsModel
+    var sample = false
     @StateObject private var gitFast = GitSpeedup()
     @StateObject private var trash = TrashModel()
 
@@ -85,6 +86,8 @@ struct DeveloperPage: View {
                     }
                 }
             }
+
+            OfflineSection(sample: sample)
 
             SettingsGroup(title: "Uploads") { FlagCard(keys: ["upload-delay"], sm: sm) }
 

@@ -19,7 +19,7 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 
 JuiceBar reads the Prometheus metrics that `juicefs mount` serves on `127.0.0.1:9567/metrics` every two seconds. It watches the mount point with FSEvents to list recently written files. Mount control goes through `launchctl` and a launch agent that runs `juicefs mount`.
 
-It assumes this setup, which is hard-coded in `Core.swift`:
+By default it uses this setup:
 
 | Setting | Value |
 |---|---|

@@ -8,5 +8,16 @@ swiftc -parse-as-library -O \
   -import-objc-header search/juicesearch.h -Lsearch/target/release -ljuicesearch -lsqlite3 \
   Core.swift Settings.swift Search.swift Explain.swift Icon.swift Motion.swift Panel.swift SettingsPages.swift MainWindow.swift main.swift \
   -o JuiceBar.app/Contents/MacOS/JuiceBar
+mkdir -p JuiceBar.app/Contents/Resources
+cp AppIcon.icns JuiceBar.app/Contents/Resources/AppIcon.icns
 codesign -s - --force JuiceBar.app
 echo "Built JuiceBar.app"
+
+# ./build.sh --install also copies the app to /Applications and (re)starts it from there.
+if [ "$1" = "--install" ]; then
+  pkill -x JuiceBar 2>/dev/null && sleep 1
+  rm -rf /Applications/JuiceBar.app
+  ditto JuiceBar.app /Applications/JuiceBar.app
+  open /Applications/JuiceBar.app
+  echo "Installed /Applications/JuiceBar.app"
+fi

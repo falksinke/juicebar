@@ -114,3 +114,93 @@ func menuBarImage(_ state: Monitor.State, text: String?) -> NSImage {
     img.isTemplate = true
     return img
 }
+
+// MARK: - App icon
+
+/// Full-colour app icon in the macOS shape: a rounded square on a strawberry gradient with the
+/// milkshake in cream and pink. `px` is the canvas size; the tile leaves Apple's standard margin.
+func drawAppIcon(px: CGFloat) {
+    let u = px / 1024
+    let tile = NSRect(x: 100 * u, y: 100 * u, width: 824 * u, height: 824 * u)
+    let shape = NSBezierPath(roundedRect: tile, xRadius: 185 * u, yRadius: 185 * u)
+
+    // soft drop shadow under the tile
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+    shadow.shadowBlurRadius = 22 * u; shadow.shadowOffset = NSSize(width: 0, height: -10 * u)
+    shadow.set()
+    NSColor(red: 0.96, green: 0.42, blue: 0.53, alpha: 1).setFill(); shape.fill()
+    NSGraphicsContext.restoreGraphicsState()
+
+    NSGraphicsContext.saveGraphicsState()
+    shape.addClip()
+    NSGradient(colors: [NSColor(red: 1.00, green: 0.62, blue: 0.66, alpha: 1),
+                        NSColor(red: 0.93, green: 0.33, blue: 0.47, alpha: 1)])?.draw(in: tile, angle: -90)
+    // a gentle highlight at the top
+    NSGradient(colors: [NSColor.white.withAlphaComponent(0.22), NSColor.white.withAlphaComponent(0)])?
+        .draw(in: NSRect(x: tile.minX, y: tile.midY, width: tile.width, height: tile.height / 2), angle: -90)
+    NSGraphicsContext.restoreGraphicsState()
+
+    // Milkshake in the 18-unit design grid, centred on the tile.
+    let s = 34 * u
+    let o = NSPoint(x: 512 * u - 8 * s, y: 512 * u - 9.3 * s)
+    func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: o.x + x * s, y: o.y + y * s) }
+    let cream = NSColor(red: 1.0, green: 0.97, blue: 0.92, alpha: 1)
+    let berry = NSColor(red: 0.78, green: 0.16, blue: 0.33, alpha: 1)
+
+    // glass: frosted fill, cream outline
+    let glass = NSBezierPath()
+    glass.move(to: p(3.6, 1.6)); glass.line(to: p(12.4, 1.6))
+    glass.line(to: p(13.6, 9.8)); glass.line(to: p(2.4, 9.8)); glass.close()
+    glass.lineJoinStyle = .round
+    NSColor.white.withAlphaComponent(0.22).setFill(); glass.fill()
+
+    // shake
+    let level = NSBezierPath()
+    level.move(to: p(4.0, 2.2)); level.line(to: p(12.0, 2.2))
+    level.line(to: p(12.8, 7.6)); level.line(to: p(3.2, 7.6)); level.close()
+    NSGradient(colors: [NSColor(red: 1.0, green: 0.80, blue: 0.84, alpha: 1),
+                        NSColor(red: 1.0, green: 0.90, blue: 0.92, alpha: 1)])?.draw(in: level, angle: 90)
+
+    glass.lineWidth = 0.9 * s; cream.setStroke(); glass.stroke()
+
+    // straw, behind the cream
+    let straw = NSBezierPath()
+    straw.move(to: p(9.2, 11.0)); straw.line(to: p(11.8, 17.2))
+    straw.lineWidth = 1.1 * s; straw.lineCapStyle = .round
+    berry.setStroke(); straw.stroke()
+
+    // whipped cream
+    let dome = NSBezierPath()
+    dome.move(to: p(2.0, 9.9))
+    dome.curve(to: p(14.0, 9.9), controlPoint1: p(2.3, 14.6), controlPoint2: p(13.7, 14.6))
+    dome.close()
+    cream.setFill(); dome.fill()
+
+    // cherry
+    berry.setFill()
+    NSBezierPath(ovalIn: NSRect(x: o.x + 6.6 * s, y: o.y + 12.3 * s, width: 2.0 * s, height: 2.0 * s)).fill()
+    NSColor.white.withAlphaComponent(0.55).setFill()
+    NSBezierPath(ovalIn: NSRect(x: o.x + 7.0 * s, y: o.y + 13.4 * s, width: 0.55 * s, height: 0.55 * s)).fill()
+}
+
+/// Writes an .iconset folder with every size macOS asks for.
+func writeAppIconset(_ dir: String) {
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for base in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let px = base * scale
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            drawAppIcon(px: CGFloat(px))
+            NSGraphicsContext.restoreGraphicsState()
+            let name = scale == 1 ? "icon_\(base)x\(base).png" : "icon_\(base)x\(base)@2x.png"
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name))
+        }
+    }
+}

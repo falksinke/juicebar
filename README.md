@@ -37,14 +37,16 @@ The mount point, metadata URL and juicefs path can be changed on the Volume page
 Requires macOS 14 or later, the Xcode command line tools and Rust (`brew install rust`). No Xcode project is needed.
 
 ```sh
-./build.sh
-open JuiceBar.app
+./build.sh --install   # builds, copies to /Applications and starts it
 ```
+
+Plain `./build.sh` only builds `JuiceBar.app` in this folder.
 
 The binary also has a few headless modes for development:
 
 - `--render-ui <prefix>` writes PNG previews of the panel and window pages.
 - `--render-icons <file.png>` renders every menu bar icon state.
+- `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.
 - `--search-test [query]` times loading the file index and a few searches.
 - `--watch-test` prints file events on the mount for 12 seconds.

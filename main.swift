@@ -130,6 +130,10 @@ struct JuiceBarApp: App {
             MainActor.assumeIsolated { Preview.renderIcons(path: args[i + 1]) }
             exit(0)
         }
+        if let i = args.firstIndex(of: "--render-app-icon"), i + 1 < args.count {
+            MainActor.assumeIsolated { writeAppIconset(args[i + 1]) }
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--render-ui"), i + 1 < args.count {
             MainActor.assumeIsolated { Preview.renderUI(prefix: args[i + 1]) }
             exit(0)

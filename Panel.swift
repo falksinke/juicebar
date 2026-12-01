@@ -41,14 +41,6 @@ struct SyncedCheck: View {
     }
 }
 
-final class PanelUI: ObservableObject {
-    @Published var searching = false
-    @Published var query = ""
-    /// The panel's window, so the key monitor ignores keys typed in other windows.
-    weak var window: NSWindow?
-    var keyMonitor: Any?
-}
-
 /// Reports the window a view lives in.
 struct WindowReader: NSViewRepresentable {
     let found: (NSWindow?) -> Void
@@ -86,9 +78,7 @@ struct Panel: View {
             Divider().opacity(0.3)
             if ui.searching {
                 VStack(spacing: 0) {
-                    TextField("Search all files", text: $ui.query)
-                        .textFieldStyle(.roundedBorder).controlSize(.small)
-                        .onSubmit { if let h = finder.selectedHit { finder.open(h) } }
+                    PanelSearchField(ui: ui).frame(height: 22)
                         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
                     HStack {
                         Text(searchStatus).contentTransition(.numericText())
@@ -125,28 +115,39 @@ struct Panel: View {
         .background(WindowReader { [ui] w in ui.window = w })
         .onChange(of: ui.query) { _, q in finder.search(q) }
         .onChange(of: ui.searching) { _, on in
-            if on { finder.refresh(force: finder.indexed == 0); watchKeys() } else { stopKeys() }
+            if on { finder.refresh(force: finder.indexed == 0); ui.beginSearch() }
         }
-        .onAppear { if ui.searching { watchKeys() } }
+        .onAppear { watchKeys() }
         .onDisappear { stopKeys() }
     }
 
-    /// ↑ and ↓ move the selection, ↩ opens it, ⌘↩ shows it in Finder.
+    /// The local monitor only routes keys originating in this panel's window.
     private func watchKeys() {
         guard ui.keyMonitor == nil else { return }
         ui.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [ui, finder] e in
-            guard ui.searching, e.window != nil, e.window === ui.window else { return e }
-            let code = e.keyCode, command = e.modifierFlags.contains(.command)
+            guard e.window != nil, e.window === ui.window else { return e }
             let handled = MainActor.assumeIsolated { () -> Bool in
-                switch code {
-                case 125: finder.move(1); return true                 // down
-                case 126: finder.move(-1); return true                // up
-                case 36, 76:                                          // return, enter
-                    guard let h = finder.selectedHit else { return false }
-                    if command { finder.reveal(h) } else { finder.open(h) }
-                    return true
-                default: return false
+                let flags = e.modifierFlags
+                let action = PanelSearchKey.route(code: e.keyCode, characters: e.charactersIgnoringModifiers ?? "",
+                    command: flags.contains(.command), control: flags.contains(.control),
+                    option: flags.contains(.option), shift: flags.contains(.shift),
+                    searching: ui.searching, composing: ui.composing,
+                    editing: ui.window?.firstResponder is NSTextView, resultsFocused: ui.resultsFocused)
+                switch action {
+                case .focus: ui.beginSearch()
+                case .close: ui.endSearch()
+                case .move(let delta): finder.move(delta)
+                case .open(let reveal):
+                    guard let hit = finder.selectedHit else { return false }
+                    if reveal { finder.reveal(hit) } else { finder.open(hit) }
+                case .results:
+                    guard !finder.hits.isEmpty, let target = ui.resultFocus else { return false }
+                    ui.window?.makeFirstResponder(target)
+                case .editor: ui.beginSearch()
+                case .type(let text): ui.query = text; ui.beginSearch()
+                case .none: return false
                 }
+                return true
             }
             return handled ? nil : e
         }
@@ -186,6 +187,7 @@ struct Panel: View {
                     }
                 }
                 .frame(height: min(CGFloat(finder.hits.count) * 44 + 16, 360))
+                .background(SearchResultFocus(ui: ui))
             }
         }
     }
@@ -202,14 +204,13 @@ struct Panel: View {
             }
             Spacer()
             Button {
-                ui.searching.toggle()
-                if !ui.searching { ui.query = "" }
+                if ui.searching { ui.endSearch() } else { ui.beginSearch() }
             } label: {
                 Image(systemName: ui.searching ? "xmark" : "magnifyingglass").font(.system(size: 12))
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(IconButtonStyle())
-            .help(ui.searching ? "Close search" : "Search all files")
+            .help(ui.searching ? "Close search (Esc)" : "Search all files (⌘F)")
             Button { open(.general) } label: {
                 Image(systemName: "gearshape").font(.system(size: 12))
             }

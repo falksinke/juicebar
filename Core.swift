@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.16.2"
+let appVersion = "0.17.0"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -286,6 +286,11 @@ final class Monitor: ObservableObject {
     let s3Cost = S3CostModel()
     let menuStatus = MenuBarStatus()
     @Published var busy = false
+    /// The mount is on its way up: JuiceBar is mounting or restarting it, or juicefs is running but
+    /// the volume isn't answering yet (as at login). Drives the menu bar's pouring animation.
+    private(set) var mounting = false
+    private var mountAction = false
+    private var juicefsRunning = false
     @Published var batchDone = 0.0
     @Published var batchTotal = 0.0
     @Published var cacheLimit = 12.0 * 1_073_741_824
@@ -407,7 +412,7 @@ final class Monitor: ObservableObject {
         badges?.metrics(parsed)
         let now = Date()
         s3Cost.observe(parsed?.s3Meter, at: now)
-        defer { menuStatus.update(state, text: menuText) }
+        defer { menuStatus.update(state, text: menuText, mounting: mounting) }
         guard let s = parsed else {
             // A busy mount can answer slowly. Keep the last state while the volume is still in the
             // mount table, and only report "not mounted" after it's gone or ~30 s without answers.
@@ -542,11 +547,43 @@ final class Monitor: ObservableObject {
     private var domain: String { "gui/\(getuid())" }
 
     func pause() { warnings.intentionalPause(true); Task { await launchctl(["bootout", "\(domain)/\(agentLabel)"]) } }
-    func resume() { warnings.intentionalPause(false); Task { await launchctl(["bootstrap", domain, agentPlist]) } }
+    func resume() {
+        warnings.intentionalPause(false)
+        startMounting()
+        Task { await launchctl(["bootstrap", domain, agentPlist]) }
+    }
+
+    /// Shows the pouring animation until the volume answers (or 90 s pass).
+    private func startMounting() {
+        mountAction = true
+        refreshMounting()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in self?.mountAction = false; self?.refreshMounting() }
+    }
+
+    private func refreshMounting() {
+        let now = !snap.reachable && (mountAction || juicefsRunning)
+        if snap.reachable { mountAction = false }
+        if now != mounting { mounting = now; menuStatus.update(state, text: menuText, mounting: now) }
+    }
+
+    /// Whether a juicefs mount process exists, checked off the main thread while the volume is down.
+    private func checkJuicefsProcess() {
+        Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+            p.arguments = ["-f", "juicefs mount"]
+            p.standardOutput = Pipe(); p.standardError = Pipe()
+            var running = false
+            if (try? p.run()) != nil { p.waitUntilExit(); running = p.terminationStatus == 0 }
+            let found = running
+            await MainActor.run { self.juicefsRunning = found; self.refreshMounting() }
+        }
+    }
     func restart() {
         warnings.intentionalPause(false)
         Task {
             await launchctl(["bootout", "\(domain)/\(agentLabel)"])
+            startMounting()
             await launchctl(["bootstrap", domain, agentPlist])
         }
     }

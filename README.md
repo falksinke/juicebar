@@ -67,6 +67,7 @@ The binary also has a few headless modes for development:
 
 - `--render-ui <prefix>` writes PNG previews of the panel and window pages. Add `--developer-only` for the Developer page, Trash page and health warning banner.
 - `--render-icons <file.png>` renders every menu bar icon state.
+- `--render-mounting <file.png>` renders the frames of the menu bar's mounting animation.
 - `--render-volume-icon <dir.iconset>` writes the Finder drive icon (`VolumeIcon.icns`).
 - `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.

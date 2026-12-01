@@ -3,9 +3,9 @@ import AppKit
 
 /// Draws the milkshake glyph into the current context, in an 18x18 design grid scaled by `s`.
 /// The state badge sits bottom-right in a knocked-out circle so it stays readable at menu bar size.
-private func drawMilkshake(_ state: Monitor.State, s: CGFloat, origin: NSPoint = .zero) {
+private func drawMilkshake(_ state: Monitor.State, s: CGFloat, origin: NSPoint = .zero, fill: CGFloat? = nil, phase: CGFloat = 0) {
     func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: origin.x + x * s, y: origin.y + y * s) }
-    let ink = NSColor.black.withAlphaComponent(state == .notMounted ? 0.5 : 1.0)
+    let ink = NSColor.black.withAlphaComponent(state == .notMounted && fill == nil ? 0.5 : 1.0)
     ink.setStroke(); ink.setFill()
 
     // Glass (tapered)
@@ -17,9 +17,20 @@ private func drawMilkshake(_ state: Monitor.State, s: CGFloat, origin: NSPoint =
 
     // Shake level
     let level = NSBezierPath()
-    level.move(to: p(4.0, 2.2)); level.line(to: p(12.0, 2.2))
-    level.line(to: p(12.6, 6.8)); level.line(to: p(3.4, 6.8)); level.close()
-    level.fill()
+    if let fill {
+        // Mounting: the shake pours in from the bottom with a small wave on top.
+        let top = 2.2 + 4.6 * max(0, min(1, fill))
+        let lx = 4.0 - 0.6 * (top - 2.2) / 4.6, rx = 12.0 + 0.6 * (top - 2.2) / 4.6
+        let w = 0.5 * sin(phase)
+        level.move(to: p(4.0, 2.2)); level.line(to: p(12.0, 2.2)); level.line(to: p(rx, top - w))
+        level.curve(to: p(lx, top + w), controlPoint1: p((lx + rx) / 2 + 2, top - w - 0.9), controlPoint2: p((lx + rx) / 2 - 2, top + w + 0.9))
+        level.close()
+        if fill > 0.02 { level.fill() }
+    } else {
+        level.move(to: p(4.0, 2.2)); level.line(to: p(12.0, 2.2))
+        level.line(to: p(12.6, 6.8)); level.line(to: p(3.4, 6.8)); level.close()
+        level.fill()
+    }
 
     // Whipped cream dome
     let dome = NSBezierPath()
@@ -33,6 +44,9 @@ private func drawMilkshake(_ state: Monitor.State, s: CGFloat, origin: NSPoint =
     straw.move(to: p(9.2, 12.0)); straw.line(to: p(11.6, 17.0))
     straw.lineWidth = 1.4 * s; straw.lineCapStyle = .round
     straw.stroke()
+
+    // While mounting the glyph is just the pouring shake, without a badge.
+    if fill != nil { return }
 
     // Badge, bottom-right
     let cx: CGFloat = 14.0, cy: CGFloat = 4.4
@@ -100,22 +114,60 @@ final class MenuBarStatus: ObservableObject {
     private struct Key: Hashable {
         let state: Monitor.State
         let text: String?
+        let frame: Int?   // mounting animation frame, nil otherwise
     }
 
-    @Published private var key = Key(state: .notMounted, text: "Off")
-    private var images: [Key: NSImage] = [:]
+    /// Frames in one pour: fills up over most of the loop, holds full briefly, then starts again.
+    nonisolated static let frames = 24
 
-    func update(_ state: Monitor.State, text: String?) {
-        let next = Key(state: state, text: text)
+    @Published private var key = Key(state: .notMounted, text: "Off", frame: nil)
+    private var images: [Key: NSImage] = [:]
+    private var state = Monitor.State.notMounted, text: String? = "Off"
+    private var timer: Timer?
+    private var frame = 0
+
+    func update(_ state: Monitor.State, text: String?, mounting: Bool = false) {
+        self.state = state; self.text = text
+        if mounting && !Motion.reduce {
+            if timer == nil {
+                frame = 0
+                timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+                    Task { @MainActor in self.tick() }
+                }
+            }
+        } else {
+            timer?.invalidate(); timer = nil
+        }
+        publish()
+    }
+
+    private func tick() { frame = (frame + 1) % Self.frames; publish() }
+
+    private func publish() {
+        let next = Key(state: timer == nil ? state : .idle, text: timer == nil ? text : nil, frame: timer == nil ? nil : frame)
         if key != next { key = next }
     }
 
     var image: NSImage {
         if let image = images[key] { return image }
-        let image = menuBarImage(key.state, text: key.text)
+        let image = key.frame.map(mountingImage) ?? menuBarImage(key.state, text: key.text)
         images[key] = image
         return image
     }
+}
+
+/// One frame of the mounting animation: the shake pours in and sloshes.
+func mountingImage(_ frame: Int) -> NSImage {
+    let n = CGFloat(MenuBarStatus.frames)
+    let t = CGFloat(frame) / n
+    let fill = min(1, t / 0.8)                       // fill over 80% of the loop, then hold
+    let eased = 1 - (1 - fill) * (1 - fill)          // ease out, like liquid settling
+    let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+        drawMilkshake(.idle, s: 1, fill: eased, phase: t * 2 * .pi * 3)
+        return true
+    }
+    img.isTemplate = true
+    return img
 }
 
 struct MenuBarLabel: View {

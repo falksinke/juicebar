@@ -89,6 +89,18 @@ enum Preview {
         write(rows, to: prefix + "-search-dark.png", width: 300, dark: true)
     }
 
+    static func renderMounting(path: String) {
+        let n = MenuBarStatus.frames, scale: CGFloat = 4
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(22 * scale) * n, pixelsHigh: Int(26 * scale), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = ctx
+        NSColor(white: 0.92, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh).fill()
+        for f in 0..<n { mountingImage(f).draw(in: NSRect(x: CGFloat(f) * 22 * scale + 2 * scale, y: 4 * scale, width: 18 * scale, height: 18 * scale)) }
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
     static func renderIcons(path: String) {
         let states: [(Monitor.State, String?)] = [(.idle, nil), (.uploading, "42%"), (.downloading, "↓"), (.error, "!"), (.notMounted, "Off")]
         let scale: CGFloat = 6
@@ -145,6 +157,10 @@ struct JuiceBarApp: App {
                 FileHandle.standardError.write(Data(("Badge status unavailable: " + error.localizedDescription + "\n").utf8))
                 exit(1)
             }
+        }
+        if let i = args.firstIndex(of: "--render-mounting"), i + 1 < args.count {
+            MainActor.assumeIsolated { Preview.renderMounting(path: args[i + 1]) }
+            exit(0)
         }
         if let i = args.firstIndex(of: "--render-icons"), i + 1 < args.count {
             MainActor.assumeIsolated { Preview.renderIcons(path: args[i + 1]) }

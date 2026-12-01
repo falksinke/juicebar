@@ -12,6 +12,7 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 - **Full mount configuration.** Every useful `juicefs mount` option has a control: cache size, location, eviction and expiry; upload and download parallelism, limits, delays and timeouts; writeback; metadata backup interval and caching; subfolder and read-only mounts; Finder options such as hiding `._` files and a milkshake drive icon. Every setting has an (i) button that explains what it does and which flag it sets. Unknown flags are kept, and an Advanced page shows the exact command. Changes are saved to the launch agent and applied by restarting the mount.
 - **Start-up and mounting.** Mount, unmount and restart buttons; open JuiceBar at login; mount at login; restart the mount automatically if it stops. With no launch agent yet, enter a metadata URL and mount point and choose Create & Mount.
 - **Search every file.** The panel's search box fuzzy-matches the names of all files on the volume (type `dag18beg` to find `dag-018-begrippen.json`), using [nucleo](https://github.com/helix-editor/nucleo), the matcher from the Helix editor. Click a result or press ↩ to open it; ⌘↩ or the arrow reveals it in Finder. ↑ and ↓ move through the results. `node_modules`, `.git` and similar folders are left out.
+- **Finder upload badges.** Turn on **Show upload badges in Finder** under JuiceBar › Advanced and enable **JuiceBar Finder** under System Settings › General › Login Items & Extensions › Finder. Keep JuiceBar running. A green check means synced, an orange clock means pending and a blue arrow shows upload activity. Right-click a file or folder to copy its path or open JuiceBar’s Uploads page.
 - **Light, dark or system appearance.**
 
 ![Overview](screenshots/overview.png)
@@ -21,6 +22,10 @@ A small macOS menu bar companion for a [JuiceFS](https://juicefs.com) mount. A m
 File search reads names straight from JuiceFS's SQLite metadata (the `jfs_edge` table, opened read-only), so nothing is crawled through the mount. The matching runs in a small Rust library in `search/`, called from Swift through a C header.
 
 JuiceBar reads the Prometheus metrics that `juicefs mount` serves on `127.0.0.1:9567/metrics` every two seconds. It watches the mount point with FSEvents to list recently written files. Mount control goes through `launchctl` and a launch agent that runs `juicefs mount`.
+
+For Finder, JuiceBar matches local staging filenames to slice IDs in the read-only SQLite database. It resolves file and folder names through the metadata and sends the sandboxed extension a snapshot containing only the mount and outstanding paths. It never crawls the mount for badges. When a staged slice cannot yet be matched, Finder leaves unconfirmed items unbadged until metadata catches up.
+
+The upload gauge identifies activity for the whole mount. A file gets an arrow when one of its previously observed blocks leaves staging while other blocks remain and the gauge is active. Single-block files can go directly from pending to synced. Folders inherit the busiest child, and the volume root also reflects the live gauge. The checkmark reflects JuiceFS’s local writeback queue and does not perform an S3 request.
 
 By default it uses this setup:
 
@@ -50,4 +55,5 @@ The binary also has a few headless modes for development:
 - `--render-app-icon <dir.iconset>` writes the app icon at every size; `iconutil -c icns` turns it into `AppIcon.icns`.
 - `--settings-dryrun` prints the parsed mount arguments without writing anything.
 - `--search-test [query]` times loading the file index and a few searches.
+- `--badge-status-test` samples the live metadata, staging queue and upload gauge, and prints path counts and examples without opening Finder or publishing a snapshot.
 - `--watch-test` prints file events on the mount for 12 seconds.

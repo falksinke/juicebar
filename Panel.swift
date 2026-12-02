@@ -87,22 +87,21 @@ struct WindowReader: NSViewRepresentable {
     func updateNSView(_ v: V, context: Context) { v.found = found }
 }
 
-/// Feeds the recent-files list one file at a time, so a burst of new files rolls in like a
-/// ticker: each new file glides in at the bottom (on its way up), the others move up, and the
-/// top one slides out. Plays regardless of Reduce Motion, by request.
-/// The pace follows the backlog (calm when quiet, up to ~8 rows a second during big copies).
+/// Feeds the recent-files list like a ticker: the list scrolls up one row at a time, the top row
+/// leaves over the top edge and the new file enters at the bottom. Files that finish together are
+/// queued and shown one after another, faster when the queue is long, so the list never jumps by
+/// several rows. Plays regardless of Reduce Motion, by request.
 @MainActor
 final class RollingFeed: ObservableObject {
+    /// Visible rows plus, during a scroll step, the one leaving at the top.
     @Published private(set) var rows: [FileEntry] = []
+    /// Scroll position of the list, 0 at rest and -rowHeight at the end of a step.
+    @Published private(set) var offset: CGFloat = 0
     private var pending: [FileEntry] = []       // oldest first
     private var seen = Set<String>()
     private var timer: Timer?
     static let visible = 3
-
-    static var transition: AnyTransition {
-        .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                    removal: .move(edge: .top).combined(with: .opacity))
-    }
+    static let rowHeight: CGFloat = 21
 
     /// `files` is newest first, as the monitor keeps it.
     func update(_ files: [FileEntry]) {
@@ -116,21 +115,37 @@ final class RollingFeed: ObservableObject {
         for f in fresh.reversed() { pending.append(f); seen.insert(f.id) }
         if pending.count > 80 { pending.removeFirst(pending.count - 80) }   // never fall far behind
         if seen.count > 20_000 { seen = Set(files.prefix(200).map(\.id)) }
-        // keep names and sizes of visible rows current; drop rows whose file is gone
-        let refreshed = rows.compactMap { byId[$0.id] ?? (files.isEmpty ? nil : $0) }
-        if refreshed.map(\.id) != rows.map(\.id) || refreshed.map(\.modified) != rows.map(\.modified) { rows = refreshed }
+        // keep names and sizes of visible rows current
+        let refreshed = rows.map { byId[$0.id] ?? $0 }
+        if refreshed.map(\.modified) != rows.map(\.modified) { rows = refreshed }
         step()
     }
 
     private func step() {
         guard timer == nil, !pending.isEmpty else { return }
         let next = pending.removeFirst()
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-            rows.removeAll { $0.id == next.id }
-            rows.append(next)
-            if rows.count > Self.visible { rows.removeFirst(rows.count - Self.visible) }
+        rows.removeAll { $0.id == next.id }
+        // How long this row gets: calm when little is waiting, quicker with a backlog.
+        let interval = max(0.12, min(0.7, 1.6 / Double(max(1, pending.count + 1))))
+        if rows.count < Self.visible {
+            // Still filling up: no scroll needed, just let it appear in place.
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { rows.append(next) }
+        } else {
+            rows.append(next)                                   // enters below the visible window
+            let duration = min(0.45, interval * 0.95)
+            // Fast steps run linearly so consecutive steps read as one continuous scroll.
+            let curve: Animation = interval < 0.3 ? .linear(duration: duration) : .easeInOut(duration: duration)
+            withAnimation(curve, completionCriteria: .logicallyComplete) {
+                offset = -Self.rowHeight
+            } completion: { [weak self] in
+                guard let self else { return }
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) {
+                    self.rows.removeFirst(max(0, self.rows.count - Self.visible))
+                    self.offset = 0
+                }
+            }
         }
-        let interval = max(0.12, min(0.7, 1.6 / Double(max(1, pending.count))))
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.timer = nil; self?.step() }
         }
@@ -417,16 +432,25 @@ struct Panel: View {
     }
 
     private var fileList: some View {
-        let items = feed.rows
+        let h = RollingFeed.rowHeight
         return VStack(alignment: .leading, spacing: 1.5) {
-            // Path identity survives evidence updates, so inserting SyncedCheck runs its pop.
-            ForEach(items) { f in
-                Button { recentReveal.reveal(f) } label: { FileRow(name: f.name, state: m.fileState(f)) }
-                    .buttonStyle(RowButtonStyle(radius: 5.5, inset: 4.5))
-                    .help("Show \(f.name) in Finder")
-                    .padding(.vertical, 1.5)
-                    .transition(RollingFeed.transition)
+            // A window of exactly three rows; the content scrolls up through it like a ticker.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(feed.rows) { f in
+                    Button { recentReveal.reveal(f) } label: { FileRow(name: f.name, state: m.fileState(f)) }
+                        .buttonStyle(RowButtonStyle(radius: 5.5, inset: 4.5))
+                        .help("Show \(f.name) in Finder")
+                        .frame(height: h)
+                }
             }
+            .offset(y: feed.offset)
+            .padding(.horizontal, 5)
+            .frame(height: h * CGFloat(min(RollingFeed.visible, max(1, feed.rows.count))), alignment: .top)
+            .clipped()
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
+                                         .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .padding(.horizontal, -5)
             if let feedback = recentReveal.feedback {
                 Text(feedback).font(.app(size: 9.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -309,6 +309,19 @@ struct Panel: View {
                     ProgressView().controlSize(.small).frame(width: 22, height: 22)
                         .transition(.opacity)
                 } else {
+                    // Notify-when-done lives here as a bell, so the card stays symmetrical.
+                    if showsBar || m.batch.notifyArmed {
+                        Button { m.toggleQueueNotification() } label: {
+                            Image(systemName: m.batch.notifyArmed ? "bell.fill" : "bell").font(.app(size: 9.5))
+                                .contentTransition(.symbolEffect(.replace))
+                                .symbolEffect(.bounce, value: m.batch.notifyArmed)
+                        }
+                        .buttonStyle(IconButtonStyle())
+                        .disabled(m.notificationRequestPending || (!m.batch.notifyArmed && !m.canNotifyWhenClear))
+                        .help(m.batch.notifyArmed ? "Notification armed: you'll hear when uploads are done. Click to cancel."
+                                                  : "Notify me when uploads are done")
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                    }
                     Button { m.snap.reachable ? m.pause() : m.resume() } label: {
                         Image(systemName: m.snap.reachable ? "pause.fill" : "play.fill").font(.app(size: 9.5))
                             .contentTransition(.symbolEffect(.replace))
@@ -331,21 +344,13 @@ struct Panel: View {
                 }
                 .transition(.opacity)
             }
-            if showsBar || m.batch.notifyArmed {
+            if let eta = m.batch.eta {
                 HStack(spacing: 5.5) {
-                    if let eta = m.batch.eta {
-                        Text("About \(batchDuration(eta)) remaining")
-                            .font(.app(size: 9.5)).foregroundStyle(.secondary)
-                        InfoButton(text: Explain.text["upload-eta"]!, title: "upload time remaining")
-                    }
-                    Spacer(minLength: 0)
-                    Button(m.batch.notifyArmed ? "Cancel notification" : "Notify me when done") {
-                        m.toggleQueueNotification()
-                    }
-                    .buttonStyle(TextLinkStyle()).font(.app(size: 9.5))
-                    .disabled(m.notificationRequestPending || (!m.batch.notifyArmed && !m.canNotifyWhenClear))
-                    InfoButton(text: Explain.text["queue-notification"]!, title: "queue notification")
+                    Text("About \(batchDuration(eta)) remaining")
+                        .font(.app(size: 9.5)).foregroundStyle(.secondary)
+                    InfoButton(text: Explain.text["upload-eta"]!, title: "upload time remaining")
                 }
+                .transition(.opacity)
             }
             if let message = m.notificationMessage {
                 Text(message).font(.app(size: 8.5)).foregroundStyle(.secondary)

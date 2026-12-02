@@ -53,9 +53,11 @@ struct FileBadgeEvidence: Equatable, Sendable {
     var states: [String: BadgeState] = [:]
 
     func state(for file: FileEntry, now: Date = Date()) -> String {
+        guard file.id.hasPrefix(mount + "/") else { return "Checking" }
+        // Written after the last queue sample: with writeback it can only be waiting to upload.
+        if let sampledAt, sampledAt < file.modified, now.timeIntervalSince(file.modified) <= 60 { return "Queued" }
         guard let sampledAt, sampledAt >= file.modified,
-              now.timeIntervalSince(sampledAt) >= 0, now.timeIntervalSince(sampledAt) <= 15,
-              file.id.hasPrefix(mount + "/") else { return "Checking" }
+              now.timeIntervalSince(sampledAt) >= 0, now.timeIntervalSince(sampledAt) <= 15 else { return "Checking" }
         let path = String(file.id.dropFirst(mount.count + 1))
         switch states[path] {
         case .pending: return "Queued"

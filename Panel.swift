@@ -87,12 +87,63 @@ struct WindowReader: NSViewRepresentable {
     func updateNSView(_ v: V, context: Context) { v.found = found }
 }
 
+/// Feeds the recent-files list one file at a time, so a burst of new files rolls in like a
+/// ticker: each new file glides in at the bottom (on its way up), the others move up, and the
+/// top one slides out. Plays regardless of Reduce Motion, by request.
+/// The pace follows the backlog (calm when quiet, up to ~8 rows a second during big copies).
+@MainActor
+final class RollingFeed: ObservableObject {
+    @Published private(set) var rows: [FileEntry] = []
+    private var pending: [FileEntry] = []       // oldest first
+    private var seen = Set<String>()
+    private var timer: Timer?
+    static let visible = 3
+
+    static var transition: AnyTransition {
+        .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                    removal: .move(edge: .top).combined(with: .opacity))
+    }
+
+    /// `files` is newest first, as the monitor keeps it.
+    func update(_ files: [FileEntry]) {
+        let byId = Dictionary(files.prefix(200).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        if rows.isEmpty && pending.isEmpty {
+            rows = Array(files.prefix(Self.visible).reversed())   // newest at the bottom
+            files.prefix(200).forEach { seen.insert($0.id) }
+            return
+        }
+        let fresh = files.prefix(80).filter { !seen.contains($0.id) }
+        for f in fresh.reversed() { pending.append(f); seen.insert(f.id) }
+        if pending.count > 80 { pending.removeFirst(pending.count - 80) }   // never fall far behind
+        if seen.count > 20_000 { seen = Set(files.prefix(200).map(\.id)) }
+        // keep names and sizes of visible rows current; drop rows whose file is gone
+        let refreshed = rows.compactMap { byId[$0.id] ?? (files.isEmpty ? nil : $0) }
+        if refreshed.map(\.id) != rows.map(\.id) || refreshed.map(\.modified) != rows.map(\.modified) { rows = refreshed }
+        step()
+    }
+
+    private func step() {
+        guard timer == nil, !pending.isEmpty else { return }
+        let next = pending.removeFirst()
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            rows.removeAll { $0.id == next.id }
+            rows.append(next)
+            if rows.count > Self.visible { rows.removeFirst(rows.count - Self.visible) }
+        }
+        let interval = max(0.12, min(0.7, 1.6 / Double(max(1, pending.count))))
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.timer = nil; self?.step() }
+        }
+    }
+}
+
 struct Panel: View {
     @ObservedObject var m: Monitor
     @ObservedObject var winUI: WindowUI
     @StateObject private var ui = PanelUI()
     @StateObject private var recentReveal = RecentFileReveal()
     @StateObject private var finder = FileSearch()
+    @StateObject private var feed = RollingFeed()
     @Environment(\.openWindow) private var openWindow
 
     private func open(_ page: WindowUI.Page) {
@@ -155,6 +206,7 @@ struct Panel: View {
                 WindowReader { [ui] w in ui.window = w; ui.preview.attach(to: w); PanelShape.round(w) }
             }
         }
+        .onReceive(m.$files) { feed.update($0) }
         .onChange(of: ui.query) { _, q in finder.search(q) }
         .onChange(of: ui.searching) { _, on in
             if on { finder.refresh(force: finder.indexed == 0) }
@@ -365,7 +417,7 @@ struct Panel: View {
     }
 
     private var fileList: some View {
-        let items = Array(shown.prefix(3))
+        let items = feed.rows
         return VStack(alignment: .leading, spacing: 1.5) {
             // Path identity survives evidence updates, so inserting SyncedCheck runs its pop.
             ForEach(items) { f in
@@ -373,7 +425,7 @@ struct Panel: View {
                     .buttonStyle(RowButtonStyle(radius: 5.5, inset: 4.5))
                     .help("Show \(f.name) in Finder")
                     .padding(.vertical, 1.5)
-                    .transition(Motion.rowTransition)
+                    .transition(RollingFeed.transition)
             }
             if let feedback = recentReveal.feedback {
                 Text(feedback).font(.app(size: 9.5)).foregroundStyle(.secondary)
@@ -391,8 +443,8 @@ struct Panel: View {
                 .padding(.top, 3.5)
             }
         }
-        .animation(Motion.smooth, value: items.map(\.id))
         .animation(Motion.quick, value: shown.count)
+        .clipped()
         .padding(.horizontal, 16.5).padding(.top, 3.5).padding(.bottom, 13)
     }
 

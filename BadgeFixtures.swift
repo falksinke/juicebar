@@ -29,9 +29,10 @@ enum BadgeFixtures {
         evidence.complete = true
         precondition(evidence.state(for: file, now: now.addingTimeInterval(16)) == "Checking")
         let rewritten = FileEntry(id: file.id, name: file.name, modified: now.addingTimeInterval(1), size: file.size)
-        precondition(evidence.state(for: rewritten, now: now.addingTimeInterval(1)) == "Checking")
+        precondition(evidence.state(for: rewritten, now: now.addingTimeInterval(1)) == "Queued",
+                     "A file written after the last sample is waiting to upload")
         precondition(file.id == rewritten.id, "A state or write update must keep the row's identity")
-        print("Badge fixtures: old staged file Queued → Uploading → Synced; incomplete/stale/post-write Checking; stable row identity PASS")
+        print("Badge fixtures: old staged file Queued → Uploading → Synced; incomplete/stale Checking; post-write Queued; stable row identity PASS")
         let rows = VStack(spacing: 12) {
             FileRow(name: file.name, state: queued)
             FileRow(name: file.name, state: uploading)

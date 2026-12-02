@@ -282,7 +282,7 @@ struct Panel: View {
 
     private var driveCard: some View {
         VStack(alignment: .leading, spacing: 6.5) {
-            HStack(spacing: 5.5) {
+            HStack(spacing: 11) {
                 Button { NSWorkspace.shared.open(URL(fileURLWithPath: mountPath)) } label: {
                     Image(systemName: m.snap.reachable ? "folder" : "externaldrive.badge.xmark")
                         .font(.app(size: 11))

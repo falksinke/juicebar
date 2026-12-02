@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreServices
 
-let appVersion = "0.19.2"
+let appVersion = "0.19.4"
 let agentLabel = "com.falksinke.juicefs"
 let metaDir = NSString(string: "~/.juicefs").expandingTildeInPath
 let agentPlist = NSString(string: "~/Library/LaunchAgents/\(agentLabel).plist").expandingTildeInPath
@@ -196,6 +196,7 @@ struct RatePoint: Identifiable {
     let t: Date
     let up: Double
     let down: Double
+    var files = 0.0
 }
 
 @MainActor
@@ -204,7 +205,7 @@ final class RateHistory: ObservableObject {
 
     func append(_ point: RatePoint) {
         objectWillChange.send()
-        if points.count == 90 { points.removeFirst() }
+        if points.count == 100 { points.removeFirst() }
         points.append(point)
     }
 }
@@ -214,6 +215,25 @@ final class Monitor: ObservableObject {
     @Published var snap = Snapshot()
     @Published var upRate = 0.0
     @Published var downRate = 0.0
+    /// Speeds averaged over the last `speedWindow` seconds; what the panel and window show.
+    @Published var avgUp = 0.0
+    @Published var avgDown = 0.0
+    /// New files per second on the mount, averaged like the speeds.
+    @Published var avgFiles = 0.0
+    private var fileRate = 0.0
+    /// The mount's --upload-delay in seconds; with a delay, uploads arrive in bursts that far apart.
+    private(set) var uploadDelay = 0.0
+    /// Setting: -1 = Auto (default), 0 = instant, otherwise seconds.
+    static var speedSetting: Double {
+        UserDefaults.standard.object(forKey: "speedWindow") == nil ? -1 : UserDefaults.standard.double(forKey: "speedWindow")
+    }
+    /// Seconds to average speeds over. Auto: 10 s, or with an upload delay the delay plus 10 s
+    /// (30 s to 3 min), so every window holds at least one burst.
+    var speedWindow: Double {
+        let v = Self.speedSetting
+        guard v < 0 else { return v }
+        return uploadDelay > 0 ? min(180, max(30, uploadDelay + 10)) : 10
+    }
     @Published var files: [FileEntry] = []
     @Published var fileEvidence = FileBadgeEvidence(mount: mountPath)
     let history = RateHistory()
@@ -326,6 +346,7 @@ final class Monitor: ObservableObject {
         warnings.configure(s)
         cacheLimit = s.cacheGB * 1_073_741_824
         writeback = s.bool("writeback")
+        uploadDelay = Self.seconds(s.get("upload-delay"))
         if metricsAddr != s.get("metrics") || (s.exists && s.mountPoint != mountPath) {
             last = nil
             batch = UploadBatch()
@@ -430,8 +451,10 @@ final class Monitor: ObservableObject {
         }
         var upload = 0.0
         var download = 0.0
+        fileRate = 0
         if let (prev, t) = last, now.timeIntervalSince(t) > 0.1, s.sameMount(as: prev) {
             let dt = now.timeIntervalSince(t)
+            fileRate = max(0, s.creates - prev.creates) / dt
             if s.measured.contains(.put), prev.measured.contains(.put) {
                 upload = max(0, s.putBytes - prev.putBytes) / dt
             }
@@ -444,7 +467,15 @@ final class Monitor: ObservableObject {
 
         last = (s, now)
         if snap != s { snap = s }
-        history.append(RatePoint(t: now, up: upRate, down: downRate))
+        history.append(RatePoint(t: now, up: upRate, down: downRate, files: fileRate))
+        let window = speedWindow
+        let recent = window > 0 ? history.points.filter { now.timeIntervalSince($0.t) < window } : []
+        let up = recent.isEmpty ? upRate : recent.reduce(0) { $0 + $1.up } / Double(recent.count)
+        let down = recent.isEmpty ? downRate : recent.reduce(0) { $0 + $1.down } / Double(recent.count)
+        if abs(up - avgUp) > 1 { avgUp = up }
+        if abs(down - avgDown) > 1 { avgDown = down }
+        let files = recent.isEmpty ? fileRate : recent.reduce(0) { $0 + $1.files } / Double(recent.count)
+        if abs(files - avgFiles) > 0.05 { avgFiles = files }
     }
 
     // MARK: State
@@ -486,7 +517,10 @@ final class Monitor: ObservableObject {
     }
 
     /// "↑ 3,4 MB/s · ↓ 62 KB/s"
-    var speeds: String { "↑ \(bytes(upRate))/s · ↓ \(bytes(downRate))/s" }
+    var speeds: String {
+        let f = avgFiles >= 10 ? String(format: "%.0f", avgFiles) : String(format: "%.1f", avgFiles)
+        return "↑ \(bytes(avgUp))/s · ↓ \(bytes(avgDown))/s" + (avgFiles >= 0.05 ? " · \(f) files/s" : "")
+    }
 
     var sectionTitle: String {
         switch state {
@@ -539,6 +573,17 @@ final class Monitor: ObservableObject {
         mountAction = true
         refreshMounting()
         DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in self?.mountAction = false; self?.refreshMounting() }
+    }
+
+    /// "30s", "1m", "1h30m" → seconds (0 when empty or unparsable).
+    nonisolated static func seconds(_ text: String) -> Double {
+        var total = 0.0, number = ""
+        for c in text {
+            if c.isNumber || c == "." { number.append(c); continue }
+            let n = Double(number) ?? 0; number = ""
+            switch c { case "h": total += n * 3600; case "m": total += n * 60; case "s": total += n; default: break }
+        }
+        return total
     }
 
     private func refreshMounting() {

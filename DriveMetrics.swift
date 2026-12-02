@@ -13,6 +13,8 @@ struct Snapshot: Equatable, Sendable {
     var cacheBytes = 0.0
     var lastBackup = 0.0
     var usedSpace = 0.0
+    /// Files created on the mount (FUSE create + mknod), for files per second.
+    var creates = 0.0
     var uptime = 0.0
     var version = ""
     var s3Meter: S3Meter?
@@ -87,6 +89,8 @@ func parseMetrics(_ text: String, forMount path: String? = nil) -> Snapshot {
         case "juicefs_staging_writing_blocks": s.stagingWriters = value
         case "juicefs_object_request_errors": s.errors += value; s.measured.insert(.objectErrors)
         case "juicefs_staging_block_errors": s.errors += value; s.measured.insert(.stagingErrors)
+        case "juicefs_fuse_ops_total" where head.contains("method=\"create\"") || head.contains("method=\"mknod\""):
+            s.creates += value
         case "juicefs_blockcache_bytes": s.cacheBytes = value
         case "juicefs_used_space": s.usedSpace = value
         case "juicefs_last_successful_backup": s.lastBackup = value

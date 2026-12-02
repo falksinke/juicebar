@@ -278,6 +278,7 @@ struct GeneralPage: View {
     @ObservedObject var sm: SettingsModel
     @ObservedObject var ap = AppearanceModel.shared
     @StateObject private var login = LoginItemModel()
+    @AppStorage("speedWindow") private var speedWindow = -1.0
 
     private var mountStatus: String {
         if !sm.s.exists { return "Not set up" }
@@ -333,6 +334,15 @@ struct GeneralPage: View {
                         Picker("", selection: $ap.mode) {
                             ForEach(AppearanceModel.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.labelsHidden().pickerStyle(.segmented)
+                    }
+                    Divider().padding(.leading, 16)
+                    InlineRow(title: "Speed averaging",
+                              note: speedWindow < 0 ? "Auto: averaging over \(Int(m.speedWindow)) s, matched to the upload delay." : "Upload and download speeds are averaged so pauses between upload bursts don't show as 0.",
+                              info: Explain.text["speed-window"]) {
+                        Picker("", selection: $speedWindow) {
+                            Text("Auto").tag(-1.0); Text("Off").tag(0.0); Text("5 s").tag(5.0); Text("10 s").tag(10.0); Text("30 s").tag(30.0); Text("60 s").tag(60.0)
+                        }
+                        .labelsHidden().fixedSize()
                     }
                 }
             }

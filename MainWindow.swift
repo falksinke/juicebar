@@ -66,6 +66,8 @@ enum Palette {
     }
     /// Window content area: #F6F6F6 in light mode.
     static let contentBackground = dynamic(light: 0xF6F6F6, dark: 0x232323)
+    /// Sidebar background, also behind the title bar: #E6E6E6 in light mode.
+    static let sidebarBackground = dynamic(light: 0xE6E6E6, dark: 0x2A2A2A)
     /// Sidebar labels: #494949 in light mode.
     static let sidebarText = dynamic(light: 0x494949, dark: 0xD4D4D4)
 }
@@ -204,7 +206,7 @@ struct OverviewPage: View {
                 Tile(label: "Uploaded", value: bytes(m.snap.putBytes), sub: "since mount · \(uptime(m.snap.uptime))")
                 Tile(label: "Downloaded", value: bytes(m.snap.getBytes), sub: "since mount")
                 Tile(label: "Cache", value: gib(m.snap.cacheBytes), sub: "of \(gib(m.cacheLimit))")
-                Tile(label: "Upload speed", value: "\(bytes(m.upRate))/s", sub: m.writeback ? "writeback on" : "direct")
+                Tile(label: "Upload speed", value: "\(bytes(m.avgUp))/s", sub: m.writeback ? "writeback on" : "direct")
                 Tile(label: "Errors", value: "\(Int(m.snap.errors))", sub: "request errors")
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -279,7 +281,7 @@ struct UploadsPage: View {
         case .uploading, .error:
             var s = "In Progress · \(n) recent files"
             if m.batchTotal > 0 { s += " · \(bytes(m.remaining)) remaining" }
-            if m.upRate > 1024 { s += " · \(bytes(m.upRate))/s" }
+            if m.avgUp > 1024 { s += " · \(bytes(m.avgUp))/s" }
             if m.state == .error { s += " · Retrying" }
             return s
         case .notMounted: return "Not mounted"
@@ -410,8 +412,12 @@ struct MainWindow: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Palette.sidebarBackground.ignoresSafeArea())
             .searchable(text: $winUI.query, placement: .sidebar, prompt: "Search settings…")
             .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
+            .toolbarBackground(Palette.sidebarBackground, for: .windowToolbar)
+            .toolbarBackground(.visible, for: .windowToolbar)
         } detail: {
             ScrollView {
                 ZStack(alignment: .topLeading) {

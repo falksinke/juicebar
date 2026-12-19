@@ -202,7 +202,8 @@ function renderHead() {
 function cellFor(e, key) {
   switch (key) {
     case 'modified': return e.isDir ? when(e.modified) : when(e.modified);
-    case 'size': return e.isDir ? (e.items == null ? '—' : `<span title="${e.items.toLocaleString()} item${e.items === 1 ? '' : 's'}">${bytes(e.size)}</span>`) : bytes(e.size);
+    case 'size': if (e.ignored) return '<span class="muted-note" title="JuiceBar keeps this folder on the Mac only, so it is not on the drive">Ignored</span>';
+      return e.isDir ? (e.items == null ? '—' : `<span title="${e.items.toLocaleString()} item${e.items === 1 ? '' : 's'}">${bytes(e.size)}</span>`) : bytes(e.size);
     case 'folder': return `<a href="${esc(hashFor('drive', e.folder))}">${esc(e.folder === '/' ? 'Drive' : e.folder.slice(e.folder.lastIndexOf('/') + 1))}</a>`;
     case 'created': return when(e.created);
     case 'deletedAt': return when(e.deletedAt);
@@ -211,6 +212,7 @@ function cellFor(e, key) {
   return '';
 }
 function subFor(e) {
+  if (e.ignored) return 'Ignored by JuiceBar · kept on the Mac only';
   if (state.view === 'trash') return `Deleted ${when(e.deletedAt)}`;
   if (state.view === 'shared') return e.missing ? 'File no longer exists' : `Shared ${when(e.created)}`;
   const bits = [];
@@ -240,7 +242,7 @@ function render() {
   $('#list').innerHTML = renderHead() + list.map((e, i) => {
     const badge = shareMap.has(e.path) ? `<span class="badge">${icon('users')}</span>` : '';
     const trailing = state.view === 'trash' ? `<button class="inline-action" data-restore="${i}">Restore</button>` : `<button class="icon-btn more" data-more="${i}" aria-label="More">${icon('more')}</button>`;
-    return `<div class="row item ${state.selected.has(e.path) ? 'selected' : ''}" data-i="${i}" ${e.isDir && browsable() ? 'data-drop="1"' : ''} draggable="${browsable()}">
+    return `<div class="row item ${state.selected.has(e.path) ? 'selected' : ''} ${e.ignored ? 'ignored' : ''}" data-i="${i}" ${e.isDir && browsable() && !e.ignored ? 'data-drop="1"' : ''} draggable="${browsable() && !e.ignored}">
       <div class="check"><input type="checkbox" aria-label="Select" ${state.selected.has(e.path) ? 'checked' : ''}></div>
       <div class="name">${fileIcon(e, { badge })}<div class="label"><div class="title"><a href="${esc(e.isDir ? hashFor(state.view === 'backups' ? 'backups' : 'drive', e.path) : fileUrl(e.path))}" data-open="${i}" draggable="false">${esc(e.name)}</a></div><div class="sub">${esc(subFor(e))}</div></div></div>
       <div class="cell">${cellFor(e, v.keys[0])}</div><div class="cell">${cellFor(e, v.keys[1])}</div>
@@ -328,6 +330,7 @@ function openEntry(e) {
   if (!e) return;
   if (state.view === 'trash') return restoreItems([e]);
   if (e.missing) return toast('That file no longer exists.', true);
+  if (e.ignored) return toast(`JuiceBar ignores “${e.name}”, so it stays on the Mac and isn’t on the drive.`);
   if (e.isDir) return go(state.view === 'backups' ? 'backups' : 'drive', e.path);
   openPreview(e);
 }
@@ -336,7 +339,8 @@ function openEntry(e) {
 function openContext(e, x, y) {
   const m = $('#context-menu');
   const items = [];
-  if (state.view === 'trash') items.push(['restore', 'Restore', () => restoreItems(selectedOr(e))]);
+  if (e.ignored) items.push(['folder', 'Why can’t I open this?', () => openEntry(e)]);
+  else if (state.view === 'trash') items.push(['restore', 'Restore', () => restoreItems(selectedOr(e))]);
   else if (state.view === 'shared') {
     items.push(['link', 'Copy link', () => copy(e.url, 'Link copied')]);
     if (!e.missing) items.push(['open', 'Show in folder', () => go('drive', parentOf(e.path))]);
@@ -375,6 +379,7 @@ async function newFolder() {
   catch (err) { toast(err.message, true); }
 }
 async function deleteItems(items) {
+  items = items.filter(e => !e.ignored); // removing JuiceBar's link would undo the ignore on the Mac
   if (!items.length) return;
   const label = items.length === 1 ? `“${items[0].name}”` : `${items.length} items`;
   const ok = await ask({ title: `Delete ${label}?`, text: 'Deleted files move to the JuiceFS trash, where you can restore them until the volume’s trash period ends.', ok: 'Delete', danger: true, input: false });
@@ -394,7 +399,8 @@ function clickDownload(href, name) {
   const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); a.remove();
 }
 function downloadItems(items) {
-  if (!items.length) return;
+  items = items.filter(e => !e.ignored);
+  if (!items.length) return toast('Ignored folders stay on the Mac and can’t be downloaded.', true);
   // Files alone keep their direct download; anything with a folder comes down as one streamed zip.
   if (items.some(e => e.isDir)) {
     const qs = items.map(e => 'path=' + encodeURIComponent(e.path)).join('&');

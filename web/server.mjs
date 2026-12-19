@@ -143,6 +143,9 @@ async function freeName(dirAbs, name) {
   throw new HttpError(409, 'Could not find a free name.');
 }
 
+/** Link targets made by JuiceBar's ignore feature (~/Library/Application Support/JuiceBar/Ignored/...). */
+const IGNORED_LINK = /(^|\/)Library\/Application Support\/JuiceBar\/Ignored(\/|$)/;
+
 let ROOT_REAL = null;
 /** Refuses symlinks that lead outside the volume. */
 async function assertInside(abs) {
@@ -732,7 +735,19 @@ async function handle(req, res) {
         if (rel === '/' && CONTROL.has(d.name)) return;
         if (!showHidden && (d.name.startsWith('.') || d.name.endsWith('.juiceweb.part'))) return;
         const childRel = (rel === '/' ? '' : rel) + '/' + d.name;
-        try { entries.push(entry(childRel, await fsp.stat(path.join(abs, d.name)))); } catch {}
+        const childAbs = path.join(abs, d.name);
+        if (d.isSymbolicLink()) {
+          // JuiceBar's ignore feature swaps folders like node_modules for links into local Mac storage.
+          // Those never reach the drive, so show them as "ignored" instead of as broken or escaping links.
+          const target = await fsp.readlink(childAbs).catch(() => '');
+          if (IGNORED_LINK.test(target)) {
+            const lst = await fsp.lstat(childAbs).catch(() => null);
+            if (lst) entries.push({ ...entry(childRel, lst), isDir: true, ext: '', size: 0, ignored: true });
+            return;
+          }
+          try { await assertInside(childAbs); } catch { return; } // links that lead off the drive can't be opened here
+        }
+        try { entries.push(entry(childRel, await fsp.stat(childAbs))); } catch {}
       }));
       entries.sort((a, b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
       return send(res, 200, { path: rel, entries });

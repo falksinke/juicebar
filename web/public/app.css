@@ -247,3 +247,8 @@ kbd { font: 500 12px Inter, sans-serif; color: var(--muted); background: var(--l
   .preview-nav { display: none; }
   .preview .btn .label { display: none; }
 }
+
+/* Folders JuiceBar keeps on the Mac only (ignored); shown but not openable */
+.row.item.ignored .ficon, .row.item.ignored .title a { opacity: .5; }
+.row.item.ignored .title a { cursor: default; }
+.muted-note { color: var(--muted); font-size: 13px; }

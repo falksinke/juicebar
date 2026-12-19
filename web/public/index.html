@@ -7,13 +7,15 @@
 <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>JuiceFS Drive</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="logo.png" type="image/png">
+<link rel="apple-touch-icon" href="logo.png">
+<script src="theme.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <div id="login" class="login" hidden>
   <form class="login-card" id="login-form">
-    <div class="brand">JUICEFS</div>
+    <div class="brand"><img class="brand-logo" src="logo.png" alt=""><span class="brand-text">JUICEFS</span></div>
     <h1>Sign in to your drive</h1>
     <p>Paste the access token from <code>~/.juicefs/juiceweb-token</code> on your Mac.</p>
     <input id="login-token" type="password" autocomplete="current-password" placeholder="Access token" required>
@@ -25,12 +27,13 @@
 <div id="app" class="app" hidden>
   <header class="topbar">
     <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"></button>
-    <a class="brand" href="#/drive">JUICEFS</a>
+    <a class="brand" href="#/drive"><img class="brand-logo" src="logo.png" alt=""><span class="brand-text">JUICEFS</span></a>
     <label class="search">
       <span class="search-icon" data-icon="search"></span>
       <input id="search" type="search" placeholder="Search in Drive" autocomplete="off" spellcheck="false">
       <kbd id="search-kbd">⌘F</kbd>
     </label>
+    <button class="icon-btn theme-btn" id="theme-btn" type="button" aria-label="Appearance"></button>
   </header>
 
   <aside class="sidebar" id="sidebar">

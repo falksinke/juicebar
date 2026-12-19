@@ -18,7 +18,7 @@ export default function middleware(request) {
   const token = process.env.JUICEWEB_TOKEN;
   if (!origin || !token) return json(503, { error: 'The drive is not connected yet.' });
 
-  const destination = new URL(url.pathname + url.search, origin);
+  const destination = new URL(origin.replace(/\/+$/, '') + url.pathname + url.search);   // origin may carry a path, e.g. a Tailscale Funnel mount
   const headers = new Headers(request.headers);
   headers.delete('cookie');                       // Vercel's session cookie stays here
   headers.set('authorization', `Bearer ${token}`);

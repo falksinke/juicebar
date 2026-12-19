@@ -457,7 +457,9 @@ async function serveStatic(req, res, url) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const q = url.searchParams;
-  const ip = req.socket.remoteAddress;
+  // Behind a local tunnel (Tailscale Funnel) every request arrives from loopback; use the forwarded client.
+  const loopback = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
+  const ip = loopback && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress;
 
   if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/s/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');

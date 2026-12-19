@@ -56,7 +56,7 @@ function docSvg(ext) {
   const [color, label] = t ? [t[1], t[2]] : ['#a1a1aa', ext ? ext.slice(0, 4).toUpperCase() : ''];
   const size = label.length > 3 ? 7 : label.length > 2 ? 8.5 : 11;
   return `<svg viewBox="0 0 50 50"><path d="M13 5h17l10 10v28a2 2 0 0 1-2 2H13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="var(--surface)" stroke="var(--line-strong)"/><path d="M30 5v8a2 2 0 0 0 2 2h8" fill="none" stroke="var(--line-strong)"/>`
-    + `<rect x="15" y="24" width="20" height="14" rx="3" fill="${color}"/><text x="25" y="31.3" text-anchor="middle" dominant-baseline="middle" font-family="Inter, sans-serif" font-weight="700" font-size="${size}" fill="#fff">${esc(label)}</text></svg>`;
+    + `<rect x="15.5" y="20" width="20" height="14" rx="3" fill="${color}"/><text x="25.5" y="27.3" text-anchor="middle" dominant-baseline="middle" font-family="Inter, sans-serif" font-weight="700" font-size="${size}" fill="#fff">${esc(label)}</text></svg>`;
 }
 const IMAGE_EXT = /^(png|jpe?g|gif|webp|avif|bmp|svg)$/;
 const VIDEO_EXT = /^(mp4|m4v|mov|webm)$/;

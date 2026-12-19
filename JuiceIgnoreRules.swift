@@ -11,6 +11,9 @@ struct JuiceIgnoreRule: Equatable, Sendable {
     /// At least one of these must be inside the folder. Empty means no requirement.
     var inside: [String] = []
     let kind: String
+    /// Packages and environments are copied to this Mac when moved; build output and caches are
+    /// deleted instead, because the next build recreates them and copying would download them from S3.
+    var copy = false
 }
 
 /// What `.juiceignore` and the built-in rules say about one folder.
@@ -33,8 +36,8 @@ struct JuiceIgnoreMatcher: Sendable {
 
     static let defaults: [JuiceIgnoreRule] = [
         // pnpm removes the linked folder's target and then fails, so pnpm projects stay as they are.
-        .init(name: "node_modules", sibling: ["package.json"], unlessSibling: ["pnpm-lock.yaml", "pnpm-workspace.yaml"], kind: "Node packages"),
-        .init(name: "*", inside: ["pyvenv.cfg"], kind: "Python environment"),
+        .init(name: "node_modules", sibling: ["package.json"], unlessSibling: ["pnpm-lock.yaml", "pnpm-workspace.yaml"], kind: "Node packages", copy: true),
+        .init(name: "*", inside: ["pyvenv.cfg"], kind: "Python environment", copy: true),
         .init(name: "__pycache__", kind: "Python bytecode"),
         .init(name: ".pytest_cache", kind: "Test cache"),
         .init(name: ".mypy_cache", kind: "Type checker cache"),
@@ -50,12 +53,17 @@ struct JuiceIgnoreMatcher: Sendable {
         .init(name: ".angular", sibling: ["angular.json"], kind: "Angular cache"),
         .init(name: ".build", sibling: ["Package.swift"], kind: "Swift build output"),
         .init(name: "DerivedData", kind: "Xcode build output"),
-        .init(name: "Pods", sibling: ["Podfile"], kind: "CocoaPods"),
+        .init(name: "Pods", sibling: ["Podfile"], kind: "CocoaPods", copy: true),
         .init(name: ".gradle", kind: "Gradle cache"),
         .init(name: "build", sibling: ["build.gradle", "build.gradle.kts"], kind: "Gradle build output"),
         .init(name: ".dart_tool", sibling: ["pubspec.yaml"], kind: "Dart tool cache"),
-        .init(name: ".terraform", kind: "Terraform providers"),
+        .init(name: ".terraform", kind: "Terraform providers", copy: true),
     ]
+
+    /// Whether a folder of this kind is copied when moved (true for anything not built in).
+    static func copies(_ kind: String) -> Bool {
+        defaults.first { $0.kind == kind }?.copy ?? true
+    }
 
     /// Folder names worth a look, before any file check. Python environments are found by `pyvenv.cfg`.
     static let defaultNames: Set<String> = Set(defaults.map(\.name).filter { $0 != "*" })

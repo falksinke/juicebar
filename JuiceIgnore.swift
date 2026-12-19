@@ -21,6 +21,8 @@ struct JuiceIgnoreItem: Identifiable, Equatable, Sendable {
     var kind: String
     var status: Status
     var size: UInt64?
+    /// Seen being created while JuiceBar watched, so its blocks are still local and cheap to copy.
+    var fresh = false
 }
 
 /// Keeps re-downloadable folders (node_modules, Python environments, build output, caches) in the
@@ -116,7 +118,7 @@ final class JuiceIgnoreEngine: @unchecked Sendable {
     private func exists(_ store: JuiceIgnoreStore) -> (String) -> Bool { { JuiceIgnoreStore.exists(store.path($0)) } }
 
     /// Brings one path's entry up to date. Runs on `queue`.
-    private func consider(_ rel: String) {
+    private func consider(_ rel: String, fresh: Bool = false) {
         guard let store else { return }
         if let known = items.keys.first(where: { rel.hasPrefix($0 + "/") }), items[known]?.status != .keptLink { return }
         let state = store.state(rel)
@@ -143,6 +145,7 @@ final class JuiceIgnoreEngine: @unchecked Sendable {
                 var item = items[rel] ?? JuiceIgnoreItem(id: rel, kind: kind, status: .waiting, size: nil)
                 if case .needsSpace = item.status {} else { item.status = .waiting }
                 item.kind = kind
+                item.fresh = item.fresh || fresh
                 items[rel] = item
                 activity[rel] = activity[rel] ?? Date()
             }
@@ -171,7 +174,7 @@ final class JuiceIgnoreEngine: @unchecked Sendable {
         }
         if reload { rescan() }
         guard !check.isEmpty else { return }
-        for rel in JuiceIgnoreMatcher.outermost(Array(check)) { consider(rel) }
+        for rel in JuiceIgnoreMatcher.outermost(Array(check)) { consider(rel, fresh: true) }
         publish()
     }
 
@@ -201,8 +204,16 @@ final class JuiceIgnoreEngine: @unchecked Sendable {
         items[rel]?.status = .moving
         publish()
         do {
-            try store.moveOut(rel)
+            // Existing build output and caches are dropped rather than copied: copying would
+            // download them from S3, and the next build recreates them on this Mac anyway.
+            if let item = items[rel], !item.fresh, !JuiceIgnoreMatcher.copies(item.kind) {
+                try store.discard(rel)
+                items[rel]?.size = 0
+            } else {
+                try store.moveOut(rel)
+            }
             items[rel]?.status = .onMac
+            items[rel]?.fresh = false
             activity[rel] = nil
         } catch JuiceIgnoreStore.Failure.busy {
             items[rel]?.status = .waiting

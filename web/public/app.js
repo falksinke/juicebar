@@ -51,12 +51,18 @@ const TYPES = [
   [/^(js|mjs|ts|tsx|jsx|py|rb|go|rs|swift|java|kt|c|h|cpp|cs|php|sh|json|yaml|yml|toml|xml|html|css|sql)$/, '#52525b', '</>'],
   [/^(txt|md|log)$/, '#71717a', 'TXT'],
 ];
+// Drawn glyphs, drawn around (25.5, 27) and lifted 2 so they centre on the badge; text glyphs like ▶ sit off-centre in most fonts.
+const GLYPHS = {
+  '▶': '<path d="M23 23.2v7.6a.6.6 0 0 0 .9.5l5.9-3.8a.6.6 0 0 0 0-1l-5.9-3.8a.6.6 0 0 0-.9.5z" fill="#fff"/>',
+  '♪': '<path d="M27.6 22.5v6.3a2 2 0 1 1-1.2-1.8v-4.2a.8.8 0 0 1 .6-.8l2.4-.6v1.5z" fill="#fff"/>',
+  '◆': '<path d="M25.5 23l4 4-4 4-4-4z" fill="#fff"/>',
+};
 function docSvg(ext) {
   const t = TYPES.find(([re]) => re.test(ext));
   const [color, label] = t ? [t[1], t[2]] : ['#a1a1aa', ext ? ext.slice(0, 4).toUpperCase() : ''];
   const size = label.length > 3 ? 7 : label.length > 2 ? 8.5 : 11;
   return `<svg viewBox="0 0 50 50"><path d="M13 5h17l10 10v28a2 2 0 0 1-2 2H13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="var(--surface)" stroke="var(--line-strong)"/><path d="M30 5v8a2 2 0 0 0 2 2h8" fill="none" stroke="var(--line-strong)"/>`
-    + `<rect x="15.5" y="20" width="20" height="14" rx="3" fill="${color}"/><text x="25.5" y="27.3" text-anchor="middle" dominant-baseline="middle" font-family="Inter, sans-serif" font-weight="700" font-size="${size}" fill="#fff">${esc(label)}</text></svg>`;
+    + `<rect x="15.5" y="18" width="20" height="14" rx="3" fill="${color}"/>${GLYPHS[label] ? `<g transform="translate(0 -2)">${GLYPHS[label]}</g>` : `<text x="25.5" y="25.3" text-anchor="middle" dominant-baseline="middle" font-family="Inter, sans-serif" font-weight="700" font-size="${size}" fill="#fff">${esc(label)}</text>`}</svg>`;
 }
 const IMAGE_EXT = /^(png|jpe?g|gif|webp|avif|bmp|svg)$/;
 const VIDEO_EXT = /^(mp4|m4v|mov|webm)$/;

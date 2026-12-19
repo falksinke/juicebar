@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/, fix the two paths, then:
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.falksinke.juiceweb.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.falksinke.juiceweb</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/YOU/juicebar/web/server.mjs</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/juiceweb.log</string>
+  <key>StandardErrorPath</key><string>/tmp/juiceweb.log</string>
+</dict>
+</plist>

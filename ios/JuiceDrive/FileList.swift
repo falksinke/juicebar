@@ -77,8 +77,8 @@ struct FileList: View {
             if !entry.isDir {
                 Button { preview = entry } label: { Label("Open", systemImage: "eye") }
                 Button { Task { await export(entry) } } label: { Label("Save or Send…", systemImage: "square.and.arrow.up") }
+                Button { Task { await shareLink(entry) } } label: { Label("Copy Share Link", systemImage: "link") }
             }
-            Button { Task { await shareLink(entry) } } label: { Label("Copy Share Link", systemImage: "link") }
             Button { newName = entry.name; renaming = entry } label: { Label("Rename", systemImage: "pencil") }
             Divider()
             Button(role: .destructive) { deleting = entry } label: { Label("Move to Trash", systemImage: "trash") }

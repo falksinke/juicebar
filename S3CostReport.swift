@@ -32,6 +32,8 @@ struct S3CostReport: Sendable {
     let projected: S3Charge?
     let projectedUsage: S3Usage?
     let coverageDays: Double
+    /// Days in the last 30 left out of the projection pace because their requests were a one-off burst.
+    let burstDays: Int
     let growthGBPerDay: Double?
     let threeMonths: S3Charge?
     let twelveMonths: S3Charge?
@@ -63,9 +65,13 @@ struct S3CostReport: Sendable {
         last = byMonth[S3Calendar.month(period.start.addingTimeInterval(-1)).start]
 
         let recent = days.filter { $0.start >= S3Calendar.day(now).addingTimeInterval(-29 * S3Calendar.daySeconds) }
-        let measuredSeconds = recent.reduce(0) { $0 + $1.usageSeconds }
-        let usage = recent.reduce(S3Usage()) { $0.adding($1.usage) }
-        coverageDays = measuredSeconds / S3Calendar.daySeconds
+        coverageDays = recent.reduce(0) { $0 + $1.usageSeconds } / S3Calendar.daySeconds
+        // The pace used for projections: the last 7 days when they hold at least 3 days of uptime, else 30,
+        // leaving out one-off bursts such as the initial migration, which would otherwise be extrapolated.
+        let basis = Self.paceDays(recent, now: now, rates: rates)
+        let measuredSeconds = basis.reduce(0) { $0 + $1.usageSeconds }
+        let usage = basis.reduce(S3Usage()) { $0.adding($1.usage) }
+        burstDays = recent.count - Self.withoutBursts(recent, rates: rates).count
 
         let inventoryDays = recent.filter { $0.inventoryAt != nil }
         if let first = inventoryDays.first, let last = inventoryDays.last,
@@ -85,7 +91,7 @@ struct S3CostReport: Sendable {
             // Short windows are dominated by bursts (a migration uploads hundreds of thousands of files once),
             // so requests are only extrapolated once there are 3 days of history; before that the
             // projection counts the requests made so far and projects storage only.
-            let estimatedUsage = coverageDays >= 3
+            let estimatedUsage = measuredSeconds >= 3 * S3Calendar.daySeconds
                 ? S3Usage().adding(usage, scale: (secondsLeft + unseenElapsed) / measuredSeconds)
                 : S3Usage()
             let remaining = S3Charge(storage: value.storage(at: now.addingTimeInterval(secondsLeft / 2)),
@@ -138,12 +144,38 @@ struct S3CostReport: Sendable {
         ]
     }
 
+    /// Request-related cost per second of uptime for one day, used to spot bursts.
+    private static func pace(_ day: S3CostDay, rates: S3CostRates) -> Double {
+        guard day.usageSeconds > 0 else { return 0 }
+        let usd = day.usage.writes * rates.write + day.usage.reads * rates.read
+            + day.usage.getBytes / S3CostRates.gb * (rates.transfer.first?.usd ?? 0.09)
+        return usd / day.usageSeconds
+    }
+
+    /// Drops days whose request pace is more than three times the median day's (at least 3 measured days needed).
+    static func withoutBursts(_ days: [S3CostDay], rates: S3CostRates) -> [S3CostDay] {
+        let measured = days.filter { $0.usageSeconds >= 3600 }
+        guard measured.count >= 3 else { return days }
+        let paces = measured.map { pace($0, rates: rates) }.sorted()
+        let median = paces[paces.count / 2]
+        guard median > 0 else { return days }
+        return days.filter { pace($0, rates: rates) <= 3 * median }
+    }
+
+    static func paceDays(_ recent: [S3CostDay], now: Date, rates: S3CostRates) -> [S3CostDay] {
+        let calm = withoutBursts(recent, rates: rates)
+        let week = calm.filter { $0.start >= S3Calendar.day(now).addingTimeInterval(-6 * S3Calendar.daySeconds) }
+        if week.reduce(0, { $0 + $1.usageSeconds }) >= 3 * S3Calendar.daySeconds { return week }
+        return calm.reduce(0, { $0 + $1.usageSeconds }) > 0 ? calm : recent
+    }
+
     var hasCurrentUsage: Bool { current.storageSeconds > 0 || current.usageSeconds > 0 }
 
     var coverage: String {
         let span = Self.quantity(coverageDays, "days")
         if coverageDays < 3 { return "Provisional · \(span) of request history: projection counts requests so far and projects storage only, until 3 days of history" }
-        return coverageDays < 7 ? "Provisional · \(span) of request coverage" : "\(span) of request coverage in the last 30 days"
+        let bursts = burstDays == 0 ? "" : " · " + (burstDays == 1 ? "1 burst day" : "\(burstDays) burst days") + " left out of the projection"
+        return (coverageDays < 7 ? "Provisional · \(span) of request coverage" : "\(span) of request coverage in the last 30 days") + bursts
     }
 
     var allowance: String {

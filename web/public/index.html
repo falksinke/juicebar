@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>JuiceFS Drive</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form class="login-card" id="login-form">
+    <div class="brand">JUICEFS</div>
+    <h1>Sign in to your drive</h1>
+    <p>Paste the access token from <code>~/.juicefs/juiceweb-token</code> on your Mac.</p>
+    <input id="login-token" type="password" autocomplete="current-password" placeholder="Access token" required>
+    <div class="login-error" id="login-error"></div>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"></button>
+    <a class="brand" href="#/drive">JUICEFS</a>
+    <label class="search">
+      <span class="search-icon" data-icon="search"></span>
+      <input id="search" type="search" placeholder="Search in Drive" autocomplete="off" spellcheck="false">
+      <kbd id="search-kbd">⌘F</kbd>
+    </label>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <nav>
+      <a href="#/drive" data-view="drive"><span data-icon="drive"></span>Drive</a>
+      <a href="#/backups" data-view="backups"><span data-icon="backups"></span>Backups</a>
+      <a href="#/shared" data-view="shared"><span data-icon="shared"></span>Shared</a>
+      <a href="#/recents" data-view="recents"><span data-icon="recents"></span>Recents</a>
+      <a href="#/trash" data-view="trash"><span data-icon="trash"></span>Trash</a>
+    </nav>
+    <div class="storage" id="storage">
+      <div class="storage-text" id="storage-text">&nbsp;</div>
+      <div class="meter"><div class="meter-fill" id="storage-fill"></div></div>
+      <button class="link" id="logout">Sign out</button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main" id="main">
+    <div class="main-head">
+      <nav class="crumbs" id="crumbs"></nav>
+      <div class="actions" id="actions">
+        <button class="btn" id="new-folder"><span data-icon="folderPlus"></span><span class="label">New folder</span></button>
+        <button class="btn primary" id="upload-btn"><span data-icon="upload"></span><span class="label">Upload</span></button>
+        <div class="menu" id="upload-menu" hidden>
+          <button data-upload="files"><span data-icon="file"></span>Upload files</button>
+          <button data-upload="folder"><span data-icon="folder"></span>Upload folder</button>
+        </div>
+      </div>
+    </div>
+    <div class="selection-bar" id="selection-bar" hidden>
+      <span id="selection-count"></span>
+      <button class="btn small" data-bulk="download"><span data-icon="download"></span>Download</button>
+      <button class="btn small danger" data-bulk="delete"><span data-icon="trash"></span>Delete</button>
+      <button class="icon-btn" data-bulk="clear" aria-label="Clear selection"><span data-icon="x"></span></button>
+    </div>
+    <div class="list" id="list" role="grid"></div>
+    <div class="drop-overlay" id="drop-overlay" hidden><div><span data-icon="upload"></span><span id="drop-text">Drop to upload</span></div></div>
+  </main>
+
+  <section class="uploads" id="uploads" hidden>
+    <header>
+      <span class="uploads-status" id="uploads-status"></span>
+      <span class="uploads-title" id="uploads-title"></span>
+      <button class="icon-btn" id="uploads-toggle" aria-label="Collapse"><span data-icon="chevronDown"></span></button>
+      <button class="icon-btn" id="uploads-close" aria-label="Close"><span data-icon="x"></span></button>
+    </header>
+    <div class="uploads-list" id="uploads-list"></div>
+  </section>
+</div>
+
+<div class="preview" id="preview" hidden>
+  <header>
+    <div class="preview-name" id="preview-name"></div>
+    <a class="btn" id="preview-download"><span data-icon="download"></span><span class="label">Download</span></a>
+    <button class="icon-btn" id="preview-close" aria-label="Close"><span data-icon="x"></span></button>
+  </header>
+  <div class="preview-body" id="preview-body"></div>
+  <button class="preview-nav prev" id="preview-prev" aria-label="Previous"><span data-icon="chevronLeft"></span></button>
+  <button class="preview-nav next" id="preview-next" aria-label="Next"><span data-icon="chevronRight"></span></button>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <form class="modal-card" id="modal-form">
+    <h2 id="modal-title"></h2>
+    <p id="modal-text"></p>
+    <input id="modal-input" autocomplete="off" spellcheck="false">
+    <div class="modal-actions">
+      <button type="button" class="btn" id="modal-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="modal-ok">OK</button>
+    </div>
+  </form>
+</div>
+
+<div class="context-menu" id="context-menu" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<input type="file" id="file-input" multiple hidden>
+<input type="file" id="folder-input" webkitdirectory multiple hidden>
+<script src="app.js"></script>
+</body>
+</html>

@@ -107,6 +107,10 @@ final class JuiceIgnoreEngine: @unchecked Sendable {
                 }
             }
             names = matcher.names
+            for rel in found.leftovers where !rel.hasPrefix(".trash/") {
+                let p = store.path(rel)
+                if JuiceIgnoreStore.isFolder(p) { JuiceIgnoreStore.deleteInBackground(p) }
+            }
             for rel in found.linked { consider(rel) }
             for rel in JuiceIgnoreMatcher.outermost(found.candidates) { consider(rel) }
             // A mirror without a link is deleted, but only when the metadata was read completely.
@@ -284,6 +288,8 @@ enum JuiceIgnoreScan {
         var candidates: [String] = []
         var linked: [String] = []
         var ignoreFiles: [String] = []
+        /// Folders an earlier run swapped out but did not finish deleting.
+        var leftovers: [String] = []
         /// Whether every query ran; mirrors are only pruned after a complete scan.
         var complete = true
     }
@@ -353,6 +359,9 @@ enum JuiceIgnoreScan {
                   let p = resolve(sqlite3_column_int64(st, 0)), let n = text(st, 1) else { return }
             let rel = p.isEmpty ? n : p + "/" + n
             if target == store.mirror(rel) { out.linked.append(rel) }
+        }
+        rows("SELECT parent, name FROM jfs_edge WHERE type = 2 AND substr(name, 1, 13) = ?", bind: [".juiceignore-"]) { st in
+            if let p = resolve(sqlite3_column_int64(st, 0)), let n = text(st, 1) { out.leftovers.append(p.isEmpty ? n : p + "/" + n) }
         }
         out.candidates = out.candidates.filter(JuiceIgnoreMatcher.eligible)
         out.complete = complete

@@ -59,6 +59,7 @@ enum JuiceIgnoreCheck {
             check((try? String(contentsOfFile: mount + "/ws/node_modules/x/index.js", encoding: .utf8)) == "module.exports = 1", "contents readable through the link")
             check((try? fm.destinationOfSymbolicLink(atPath: local + "/ws/node_modules/a")) == store.path("ws/packages/a"), "workspace link rewritten")
             check((try? String(contentsOfFile: mount + "/ws/node_modules/a/index.js", encoding: .utf8)) == "a", "workspace package reachable")
+            JuiceIgnoreStore.deleter.sync {}  // drive copies are deleted in the background
             check(!(try fm.contentsOfDirectory(atPath: mount + "/ws")).contains { $0.hasPrefix(".juiceignore-") }, "no temporary names left")
 
             try fm.createDirectory(atPath: mount + "/r/target", withIntermediateDirectories: true)

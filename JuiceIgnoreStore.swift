@@ -105,6 +105,13 @@ struct JuiceIgnoreStore: Sendable {
         DispatchQueue.global(qos: .background).async { try? FileManager.default.removeItem(atPath: target) }
     }
 
+    /// Deleting a large tree on the drive takes minutes, so it never blocks the engine.
+    /// The `.juiceignore-` name keeps the engine from reacting to it; a later scan finishes leftovers.
+    static let deleter = DispatchQueue(label: "juicebar.juiceignore.delete", qos: .background)
+    static func deleteInBackground(_ path: String) {
+        deleter.async { try? FileManager.default.removeItem(atPath: path) }
+    }
+
     /// Clears out deletions an earlier run did not finish.
     func sweep() {
         for name in (try? Self.fm.contentsOfDirectory(atPath: root + "/.discard")) ?? [] {
@@ -177,7 +184,7 @@ struct JuiceIgnoreStore: Sendable {
         }
         let temp = try stagedLink(for: relative)
         do { try Self.exchange(p, temp) } catch { unlink(temp); throw error }
-        try? Self.fm.removeItem(atPath: temp)
+        Self.deleteInBackground(temp)
     }
 
     /// Deletes a folder's drive contents without copying them (for when this Mac is short of space).
@@ -188,7 +195,7 @@ struct JuiceIgnoreStore: Sendable {
         try freshMirror(relative)
         let temp = try stagedLink(for: relative)
         do { try Self.exchange(p, temp) } catch { unlink(temp); throw error }
-        try? Self.fm.removeItem(atPath: temp)
+        Self.deleteInBackground(temp)
     }
 
     /// Puts the contents back on the drive as a real folder and removes the local mirror.

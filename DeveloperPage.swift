@@ -125,6 +125,8 @@ struct DeveloperPage: View {
                 }
             }
 
+            JuiceIgnoreSection(sample: sample)
+
             LocalFoldersSection(sample: sample)
 
             OfflineSection(sample: sample)

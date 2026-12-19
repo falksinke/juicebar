@@ -199,9 +199,11 @@ function buildDirSizes() {
     const add = (dir, bytes, files) => { const o = own.get(dir) || { bytes: 0, files: 0 }; o.bytes += bytes; o.files += files; own.set(dir, o); };
     let usedStats = false;
     try {
-      const st = db.prepare('SELECT inode, data_length, used_inodes FROM jfs_dir_stats');
+      // Skip trash folders: their inode numbers don't fit in a JS number, and a throw halfway would
+      // leave partial totals that the fallback below then counts a second time.
+      const st = db.prepare(`SELECT inode, data_length, used_inodes FROM jfs_dir_stats WHERE inode < ${TRASH_INODE}`);
       for (const r of st.iterate()) { usedStats = true; add(Number(r.inode), Number(r.data_length), Number(r.used_inodes)); }
-    } catch { usedStats = false; }
+    } catch (e) { console.error('dir stats:', e.message); usedStats = false; own.clear(); }
     if (!usedStats) {
       const files = db.prepare(`SELECT e.parent AS parent, n.length AS length FROM jfs_edge e JOIN jfs_node n ON n.inode = e.inode WHERE e.type = 1 AND e.parent < ${TRASH_INODE}`);
       for (const r of files.iterate()) add(Number(r.parent), Number(r.length), 1);

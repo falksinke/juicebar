@@ -1,0 +1,9 @@
+{
+  "name": "juicedrive",
+  "private": true,
+  "type": "module",
+  "description": "JuiceWeb: browser portal and API server for the JuiceFS drive. server.mjs runs on the Mac; public/ and middleware.js deploy to Vercel.",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "@vercel/functions": "^4.0.5" },
+  "engines": { "node": ">=22.5" }
+}

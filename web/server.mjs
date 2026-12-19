@@ -391,6 +391,30 @@ async function receiveFile(req, p, { mkdirs = false, overwrite = true } = {}) {
   return entry(rel, await fsp.stat(abs));
 }
 
+/** Resumable, chunked upload: PUT /api/file?path=&upload=<id>&offset=<n>&total=<bytes>.
+ *  Chunks append to a hidden part file; the last one renames it into place. Keeps each request
+ *  small, which suits proxies with body-size or time limits (such as the Vercel front end). */
+async function receiveChunk(req, p, { id, offset, total, mkdirs = false, mtime = 0 }) {
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id || '')) throw new HttpError(400, 'Invalid upload id.');
+  if (!(offset >= 0) || !(total >= 0) || offset > total) throw new HttpError(400, 'Invalid offset.');
+  const { abs, rel } = resolvePath(p, { write: true });
+  const dir = path.dirname(abs);
+  if (mkdirs) await fsp.mkdir(dir, { recursive: true });
+  try { if ((await fsp.stat(abs)).isDirectory()) throw new HttpError(409, 'A folder with that name already exists.'); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const tmp = path.join(dir, `.${path.basename(abs)}.juiceweb-${id}.part`);
+  if (offset === 0) await fsp.writeFile(tmp, '');
+  let have; try { have = (await fsp.stat(tmp)).size; } catch { throw new HttpError(409, 'Upload expired; start again.'); }
+  if (have !== offset) { const e = new HttpError(409, 'Out of order chunk.'); e.extra = { received: have }; throw e; }
+  await pipeline(req, fs.createWriteStream(tmp, { flags: 'r+', start: offset }));
+  const size = (await fsp.stat(tmp)).size;
+  if (size > total) { await fsp.rm(tmp, { force: true }); throw new HttpError(400, 'More data than announced.'); }
+  if (size < total) return { received: size, done: false };
+  if (mtime > 0) await fsp.utimes(tmp, new Date(), new Date(mtime));
+  await fsp.rename(tmp, abs);
+  return { ...entry(rel, await fsp.stat(abs)), received: size, done: true };
+}
+
 // ---------- auth ----------
 
 function cookies(req) {
@@ -418,8 +442,8 @@ function recordFailure(ip) {
 
 async function serveStatic(req, res, url) {
   const file = url.pathname === '/' ? '/index.html' : url.pathname;
-  const abs = file === '/Inter.ttf' ? path.resolve(HERE, '..', 'Inter.ttf') : path.resolve(PUBLIC, '.' + file);
-  if (file !== '/Inter.ttf' && !abs.startsWith(PUBLIC + path.sep)) throw new HttpError(404, 'Not found.');
+  const abs = path.resolve(PUBLIC, '.' + file);
+  if (!abs.startsWith(PUBLIC + path.sep)) throw new HttpError(404, 'Not found.');
   let data; try { data = await fsp.readFile(abs); } catch { throw new HttpError(404, 'Not found.'); }
   const type = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
     '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json', '.png': 'image/png' }[path.extname(abs)] || 'application/octet-stream';
@@ -465,7 +489,7 @@ async function handle(req, res) {
   const route = `${req.method} ${url.pathname}`;
   switch (route) {
     case 'GET /api/info':
-      return send(res, 200, { root: ROOT, mounted: await isMounted(), metadata: Boolean(openMetaProbe()), backups: BACKUPS, version: 1 });
+      return send(res, 200, { root: ROOT, mounted: await isMounted(), metadata: Boolean(openMetaProbe()), backups: BACKUPS, managedLogin: req.headers['x-juiceweb-proxy'] === 'vercel', version: 1 });
 
     case 'GET /api/list': {
       const { abs, rel } = resolvePath(q.get('path') || '/');
@@ -498,6 +522,9 @@ async function handle(req, res) {
     }
 
     case 'PUT /api/file':
+      if (q.get('upload')) return send(res, 200, await receiveChunk(req, q.get('path'), {
+        id: q.get('upload'), offset: Number(q.get('offset')), total: Number(q.get('total')),
+        mkdirs: q.get('mkdirs') === '1', mtime: Number(req.headers['x-mtime']) }));
       return send(res, 201, await receiveFile(req, q.get('path'), { mkdirs: q.get('mkdirs') === '1', overwrite: q.get('overwrite') !== '0' }));
 
     case 'DELETE /api/file': {
@@ -589,7 +616,7 @@ const server = http.createServer((req, res) => {
     const err = fsError(e);
     if (err.status >= 500) console.error(new Date().toISOString(), req.method, req.url, e);
     if (res.headersSent) return res.destroy();
-    send(res, err.status, { error: err.message });
+    send(res, err.status, { error: err.message, ...(e.extra || {}) });
   });
 });
 server.requestTimeout = 0;   // large uploads can take a while

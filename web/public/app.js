@@ -486,27 +486,49 @@ function pump() {
   }
   renderUploads();
 }
-function start(it) {
+const CHUNK = 4 * 1024 * 1024;   // small requests pass through proxies with body-size and time limits
+function putChunk(it, offset, blob) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(); it.xhr = xhr;
+    const q = `path=${encodeURIComponent(it.dest)}&mkdirs=1&upload=${it.uploadId}&offset=${offset}&total=${it.file.size}`;
+    xhr.open('PUT', `/api/file?${q}`);
+    xhr.setRequestHeader('X-JuiceWeb', '1');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (it.file.lastModified) xhr.setRequestHeader('X-Mtime', String(it.file.lastModified));
+    xhr.upload.onprogress = ev => { it.loaded = offset + ev.loaded; sample(); renderUploadsSoon(); };
+    xhr.onload = () => {
+      let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 401) { showLogin(); return reject(Object.assign(new Error('Sign in again'), { fatal: true })); }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      if (xhr.status === 409 && typeof data.received === 'number') return resolve({ ...data, resync: true });
+      reject(Object.assign(new Error(data.error || `Upload failed (${xhr.status})`), { fatal: xhr.status < 500 && xhr.status !== 429 }));
+    };
+    xhr.onerror = () => reject(new Error('Connection lost'));
+    xhr.onabort = () => reject(Object.assign(new Error('Canceled'), { canceled: true }));
+    xhr.send(blob);
+  });
+}
+async function start(it) {
   uploads.active++; it.status = 'uploading';
-  const xhr = new XMLHttpRequest(); it.xhr = xhr;
-  xhr.open('PUT', `/api/file?path=${encodeURIComponent(it.dest)}&mkdirs=1`);
-  xhr.setRequestHeader('X-JuiceWeb', '1');
-  xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-  if (it.file.lastModified) xhr.setRequestHeader('X-Mtime', String(it.file.lastModified));
-  xhr.upload.onprogress = ev => { it.loaded = ev.loaded; sample(); renderUploadsSoon(); };
-  const finish = (status, error) => {
-    uploads.active--; it.status = status; it.error = error; it.xhr = null;
-    if (status === 'done') { it.loaded = it.file.size; if (browsable() && (parentOf(it.dest) === state.path || it.dest.startsWith(join(state.path, '')))) reloadSoon(); }
-    pump(); if (!uploads.items.some(x => x.status === 'waiting' || x.status === 'uploading')) refreshUsage();
-  };
-  xhr.onload = () => {
-    if (xhr.status === 401) { showLogin(); return finish('error', 'Sign in again'); }
-    if (xhr.status >= 200 && xhr.status < 300) finish('done');
-    else { let msg = 'Upload failed'; try { msg = JSON.parse(xhr.responseText).error || msg; } catch {} finish('error', msg); }
-  };
-  xhr.onerror = () => finish('error', 'Connection lost');
-  xhr.onabort = () => finish('canceled');
-  xhr.send(it.file);
+  it.uploadId = it.uploadId || (crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now()).replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+  let offset = 0, failures = 0, status = 'done', error;
+  try {
+    do {
+      const end = Math.min(it.file.size, offset + CHUNK);
+      try {
+        const r = await putChunk(it, offset, it.file.slice(offset, end));
+        failures = 0;
+        offset = r.resync ? r.received : end;
+        if (r.done) break;
+      } catch (e) {
+        if (e.canceled || e.fatal || ++failures > 4) throw e;
+        await new Promise(r => setTimeout(r, 1000 * 2 ** failures));   // network hiccup: retry this chunk
+      }
+    } while (offset < it.file.size);
+  } catch (e) { status = e.canceled ? 'canceled' : 'error'; error = e.message; }
+  uploads.active--; it.status = status; it.error = error; it.xhr = null;
+  if (status === 'done') { it.loaded = it.file.size; if (browsable() && it.dest.startsWith(join(state.path, ''))) reloadSoon(); }
+  pump(); if (!uploads.items.some(x => x.status === 'waiting' || x.status === 'uploading')) refreshUsage();
 }
 function sample() {
   const now = performance.now();
@@ -556,7 +578,7 @@ function renderUploads() {
 $('#uploads-list').addEventListener('click', ev => {
   const c = ev.target.closest('[data-cancel]'), r = ev.target.closest('[data-retry]');
   if (c) uploads.items.find(x => x.id === Number(c.dataset.cancel))?.xhr?.abort();
-  if (r) { const it = uploads.items.find(x => x.id === Number(r.dataset.retry)); it.status = 'waiting'; it.loaded = 0; pump(); }
+  if (r) { const it = uploads.items.find(x => x.id === Number(r.dataset.retry)); it.status = 'waiting'; it.loaded = 0; it.uploadId = null; pump(); }
 });
 $('#uploads-toggle').addEventListener('click', () => { uploads.collapsed = !uploads.collapsed; renderUploads(); });
 $('#uploads-close').addEventListener('click', () => {
@@ -694,6 +716,7 @@ async function boot() {
   paintIcons();
   try { state.info = await api('GET', '/api/info'); } catch { return; }
   $('#login').hidden = true; $('#app').hidden = false;
+  $('#logout').hidden = Boolean(state.info?.managedLogin);
   if (state.info && !state.info.mounted) toast('JuiceFS does not look mounted on the Mac. Files may be missing.', true);
   route(); refreshUsage(); loadShareMap();
 }

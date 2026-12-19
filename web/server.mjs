@@ -101,10 +101,13 @@ const MIME = {
 const extOf = name => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
 const mimeOf = name => MIME[extOf(name)] || 'application/octet-stream';
 
+let currentSizes = null; // set from the folder-size cache while a request builds entries
 function entry(rel, st, extra = {}) {
   const name = rel === '/' ? '' : rel.slice(rel.lastIndexOf('/') + 1);
   const isDir = st.isDirectory();
-  return { name, path: rel, isDir, size: isDir ? 0 : st.size, modified: st.mtime.toISOString(), ext: isDir ? '' : extOf(name), ...extra };
+  const out = { name, path: rel, isDir, size: isDir ? 0 : st.size, modified: st.mtime.toISOString(), ext: isDir ? '' : extOf(name), ...extra };
+  if (isDir && currentSizes) { const t = currentSizes.get(Number(st.ino)); if (t) { out.size = t.bytes; out.items = t.files; } }
+  return out;
 }
 
 function send(res, status, body, headers = {}) {
@@ -175,6 +178,55 @@ function inodePath(db, inode, cache = new Map()) {
     cur = BigInt(row.parent);
   }
   return '/' + parts.filter(Boolean).join('/');
+}
+
+// ---------- folder sizes ----------
+
+// Recursive folder totals from the metadata: JuiceFS keeps per-folder usage of direct children in
+// jfs_dir_stats (dir stats are on by default since 1.1). Children are rolled up into every ancestor.
+// Without that table, file lengths from jfs_node are summed instead. Cached for a minute.
+let sizeCache = null; // { at, map: Map<inodeNumber, {bytes, files}> }, refreshed in the background
+let sizeBuilding = null;
+function buildDirSizes() {
+  const db = openMeta();
+  if (!db) return null;
+  try {
+    const parentOf = new Map();
+    const dirs = db.prepare(`SELECT parent, inode FROM jfs_edge WHERE type = 2 AND parent < ${TRASH_INODE} AND inode < ${TRASH_INODE}`);
+    dirs.setReadBigInts(false);
+    for (const r of dirs.iterate()) parentOf.set(Number(r.inode), Number(r.parent));
+    const own = new Map(); // direct usage per folder
+    const add = (dir, bytes, files) => { const o = own.get(dir) || { bytes: 0, files: 0 }; o.bytes += bytes; o.files += files; own.set(dir, o); };
+    let usedStats = false;
+    try {
+      const st = db.prepare('SELECT inode, data_length, used_inodes FROM jfs_dir_stats');
+      for (const r of st.iterate()) { usedStats = true; add(Number(r.inode), Number(r.data_length), Number(r.used_inodes)); }
+    } catch { usedStats = false; }
+    if (!usedStats) {
+      const files = db.prepare(`SELECT e.parent AS parent, n.length AS length FROM jfs_edge e JOIN jfs_node n ON n.inode = e.inode WHERE e.type = 1 AND e.parent < ${TRASH_INODE}`);
+      for (const r of files.iterate()) add(Number(r.parent), Number(r.length), 1);
+    }
+    const total = new Map();
+    for (const [dir, o] of own) {
+      // walk up to the root, adding this folder's own usage to itself and every ancestor
+      let cur = dir; const seen = new Set();
+      while (cur != null && !seen.has(cur)) {
+        seen.add(cur);
+        const t = total.get(cur) || { bytes: 0, files: 0 }; t.bytes += o.bytes; t.files += o.files; total.set(cur, t);
+        if (cur === 1) break;
+        cur = parentOf.get(cur);
+      }
+    }
+    return { at: Date.now(), map: total, source: usedStats ? 'dir_stats' : 'nodes' };
+  } catch (e) { console.error('folder sizes:', e.message); return null; }
+  finally { db.close(); }
+}
+function dirSizes() {
+  const stale = !sizeCache || Date.now() - sizeCache.at > 60000;
+  if (stale && !sizeBuilding) {
+    sizeBuilding = new Promise(r => setImmediate(() => { const v = buildDirSizes(); if (v) sizeCache = v; sizeBuilding = null; r(); }));
+  }
+  return sizeCache ? Promise.resolve(sizeCache) : (sizeBuilding || Promise.resolve(null)).then(() => sizeCache);
 }
 
 // ---------- walking fallback ----------
@@ -489,6 +541,7 @@ async function handle(req, res) {
   if (auth === 'cookie' && !['GET', 'HEAD'].includes(req.method) && req.headers['x-juiceweb'] !== '1') throw new HttpError(403, 'Missing request header.');
 
   const route = `${req.method} ${url.pathname}`;
+  if (['GET /api/list', 'GET /api/search', 'GET /api/stat'].includes(route)) { const sz = await dirSizes(); if (sz) currentSizes = sz.map; }
   switch (route) {
     case 'GET /api/info':
       return send(res, 200, { root: ROOT, mounted: await isMounted(), metadata: Boolean(openMetaProbe()), backups: BACKUPS, managedLogin: req.headers['x-juiceweb-proxy'] === 'vercel', version: 1 });

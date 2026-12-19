@@ -175,7 +175,7 @@ function sorted() {
   const { key, dir } = state.sort;
   const list = [...state.entries];
   if (['recents', 'trash', 'shared', 'search'].includes(state.view) && !state.sortTouched) return list;
-  const val = e => key === 'name' ? e.name : key === 'size' ? (e.isDir ? -1 : e.size) : (e[key] || '');
+  const val = e => key === 'name' ? e.name : key === 'size' ? (e.isDir && e.items == null ? -1 : e.size) : (e[key] || '');
   list.sort((a, b) => {
     if (state.view !== 'search' && a.isDir !== b.isDir) return a.isDir ? -1 : 1;
     const x = val(a), y = val(b);
@@ -202,7 +202,7 @@ function renderHead() {
 function cellFor(e, key) {
   switch (key) {
     case 'modified': return e.isDir ? when(e.modified) : when(e.modified);
-    case 'size': return e.isDir ? '—' : bytes(e.size);
+    case 'size': return e.isDir ? (e.items == null ? '—' : `<span title="${e.items.toLocaleString()} item${e.items === 1 ? '' : 's'}">${bytes(e.size)}</span>`) : bytes(e.size);
     case 'folder': return `<a href="${esc(hashFor('drive', e.folder))}">${esc(e.folder === '/' ? 'Drive' : e.folder.slice(e.folder.lastIndexOf('/') + 1))}</a>`;
     case 'created': return when(e.created);
     case 'deletedAt': return when(e.deletedAt);
@@ -217,6 +217,7 @@ function subFor(e) {
   if (state.view === 'recents' || state.view === 'search') bits.push(e.folder === '/' ? 'Drive' : e.folder);
   bits.push(when(e.modified));
   if (!e.isDir) bits.push(bytes(e.size));
+  else if (e.items != null) bits.push(`${bytes(e.size)} · ${e.items.toLocaleString()} item${e.items === 1 ? '' : 's'}`);
   return bits.join(' · ');
 }
 

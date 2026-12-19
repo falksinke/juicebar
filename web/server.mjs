@@ -20,6 +20,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const HOME = os.homedir();
@@ -428,6 +429,177 @@ async function streamFile(req, res, abs, name, { download = false } = {}) {
   await pipeline(fs.createReadStream(abs, { start, end }), res).catch(() => {});
 }
 
+// ---------- folder zips ----------
+// Streamed ZIP with STORE (no compression), so a 100 GB folder needs no temp file and little memory.
+// Each file gets a data descriptor (its CRC is only known after reading it); ZIP64 records are added
+// per entry and at the end only where a size, offset or the entry count needs them, so ordinary zips
+// stay plain for Archive Utility.
+const U32 = 0xFFFFFFFF;
+function dosTime(d) {
+  const y = Math.max(1980, d.getFullYear());
+  return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date: ((y - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() };
+}
+async function* zipEntries(roots) {
+  for (const { abs, name } of roots) {
+    await assertInside(abs);
+    const st = await fsp.lstat(abs);
+    if (st.isSymbolicLink()) continue;
+    if (!st.isDirectory()) { yield { abs, name, st }; continue; }
+    const stack = [{ abs, name, st }];
+    while (stack.length) {
+      const dir = stack.pop();
+      yield { abs: dir.abs, name: dir.name + '/', st: dir.st, dir: true };
+      let items; try { items = await fsp.readdir(dir.abs, { withFileTypes: true }); } catch { continue; }
+      items.sort((a, b) => a.name.localeCompare(b.name));
+      const sub = [];
+      for (const d of items) {
+        if (d.isSymbolicLink() || d.name === '.DS_Store' || d.name.startsWith('._') || d.name.endsWith('.juiceweb.part') || /\.juiceweb-[0-9a-f]{8}\.part$/.test(d.name)) continue;
+        const childAbs = path.join(dir.abs, d.name);
+        if (dir.abs === ROOT && CONTROL.has(d.name)) continue;
+        let cst; try { cst = await fsp.lstat(childAbs); } catch { continue; }
+        if (cst.isSymbolicLink()) continue;
+        if (cst.isDirectory()) sub.push({ abs: childAbs, name: dir.name + '/' + d.name, st: cst });
+        else if (cst.isFile()) yield { abs: childAbs, name: dir.name + '/' + d.name, st: cst };
+      }
+      for (let i = sub.length - 1; i >= 0; i--) stack.push(sub[i]);
+    }
+  }
+}
+// Reads small files ahead in parallel: on JuiceFS each uncached file costs an object-store round
+// trip, so reading them one by one is slow. At most 16 files / 64 MB are held at a time.
+async function* withReadAhead(entries, { maxFiles = 16, maxBytes = 64 << 20, small = 8 << 20 } = {}) {
+  const queue = []; let held = 0;
+  const it = entries[Symbol.asyncIterator]();
+  let done = false;
+  const fill = async () => {
+    while (!done && queue.length < maxFiles && held < maxBytes) {
+      const { value, done: end } = await it.next();
+      if (end) { done = true; break; }
+      if (!value.dir && value.st.size > 0 && value.st.size <= small) {
+        held += value.st.size;
+        value.data = fsp.readFile(value.abs).catch(() => null);
+      }
+      queue.push(value);
+    }
+  };
+  try {
+    while (true) {
+      await fill();
+      if (!queue.length) return;
+      const e = queue.shift();
+      if (e.data) { const buf = await e.data; held -= e.st.size; e.data = buf; }
+      yield e;
+    }
+  } finally { await it.return?.(); }
+}
+async function streamZip(req, res, paths) {
+  if (!paths.length) throw new HttpError(400, 'Nothing to download.');
+  const roots = [];
+  const used = new Set();
+  for (const p of paths) {
+    const { abs, rel, parts } = resolvePath(p);
+    if (!parts.length) throw new HttpError(400, 'Choose a folder to download, not the whole drive.');
+    await assertInside(abs);
+    await fsp.lstat(abs).catch(e => { throw fsError(e); });
+    let name = path.basename(rel), n = 1;
+    while (used.has(name)) name = `${path.basename(rel)} (${n++})`;
+    used.add(name); roots.push({ abs, name });
+  }
+  const zipName = paths.length === 1 ? `${roots[0].name}.zip` : `JuiceDrive ${paths.length} items.zip`;
+  res.writeHead(200, {
+    'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(zipName)}`,
+  });
+  let closed = false;
+  res.on('close', () => { closed = true; });
+  let offset = 0;
+  const write = async buf => {
+    if (closed) throw new Error('client gone');
+    offset += buf.length;
+    if (!res.write(buf)) await new Promise(r => {   // wait for drain, or stop if the client hangs up
+      const done = () => { res.off('drain', done); res.off('close', done); r(); };
+      res.on('drain', done); res.on('close', done);
+    });
+  };
+  const central = [];
+  try {
+    for await (const e of withReadAhead(zipEntries(roots))) {
+      const nameBuf = Buffer.from(e.name, 'utf8');
+      const { time, date } = dosTime(e.st.mtime);
+      const size = e.dir ? 0 : e.st.size;
+      const start = offset;
+      const z64 = size >= U32;           // a ZIP64 local header is needed when the size itself overflows
+      const flags = 0x0800 | (e.dir ? 0 : 0x0008);
+      const extra = z64 ? Buffer.alloc(20) : Buffer.alloc(0);
+      if (z64) { extra.writeUInt16LE(1, 0); extra.writeUInt16LE(16, 2); }  // sizes follow in the descriptor
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(z64 ? 45 : 20, 4); lh.writeUInt16LE(flags, 6); lh.writeUInt16LE(0, 8);
+      lh.writeUInt16LE(time, 10); lh.writeUInt16LE(date, 12); lh.writeUInt32LE(0, 14);
+      lh.writeUInt32LE(z64 ? U32 : 0, 18); lh.writeUInt32LE(z64 ? U32 : 0, 22);
+      lh.writeUInt16LE(nameBuf.length, 26); lh.writeUInt16LE(extra.length, 28);
+      await write(Buffer.concat([lh, nameBuf, extra]));
+      let crc = 0, n = 0;
+      if (!e.dir && size > 0 && e.data !== undefined) {
+        const buf = e.data ? (e.data.length >= size ? e.data.subarray(0, size) : Buffer.concat([e.data, Buffer.alloc(size - e.data.length)])) : Buffer.alloc(size);
+        crc = zlib.crc32(buf); n = size; await write(buf);
+      } else if (!e.dir && size > 0) {
+        // Read exactly the size we announced; a file that shrinks mid-read is padded so the archive stays valid.
+        const rs = fs.createReadStream(e.abs, { start: 0, end: size - 1, highWaterMark: 1 << 20 });
+        try { for await (const chunk of rs) { crc = zlib.crc32(chunk, crc); n += chunk.length; await write(chunk); } }
+        catch (err) { rs.destroy(); if (closed) throw err; }
+        if (n < size) { const pad = Buffer.alloc(size - n); crc = zlib.crc32(pad, crc); n = size; await write(pad); }
+      }
+      if (!e.dir) {
+        const dd = Buffer.alloc(z64 ? 24 : 16);
+        dd.writeUInt32LE(0x08074b50, 0); dd.writeUInt32LE(crc >>> 0, 4);
+        if (z64) { dd.writeBigUInt64LE(BigInt(n), 8); dd.writeBigUInt64LE(BigInt(n), 16); }
+        else { dd.writeUInt32LE(n, 8); dd.writeUInt32LE(n, 12); }
+        await write(dd);
+      }
+      central.push({ nameBuf, time, date, flags, crc: crc >>> 0, size: n, start, dir: !!e.dir, mode: e.st.mode & 0o7777 });
+    }
+    const cdStart = offset;
+    for (const c of central) {
+      const needSize = c.size >= U32, needOff = c.start >= U32;
+      const x = [];
+      if (needSize) x.push(BigInt(c.size), BigInt(c.size));
+      if (needOff) x.push(BigInt(c.start));
+      const extra = Buffer.alloc(x.length ? 4 + 8 * x.length : 0);
+      if (x.length) { extra.writeUInt16LE(1, 0); extra.writeUInt16LE(8 * x.length, 2); x.forEach((v, i) => extra.writeBigUInt64LE(v, 4 + 8 * i)); }
+      const z64 = x.length > 0;
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE((3 << 8) | 45, 4); ch.writeUInt16LE(z64 ? 45 : 20, 6);
+      ch.writeUInt16LE(c.flags, 8); ch.writeUInt16LE(0, 10); ch.writeUInt16LE(c.time, 12); ch.writeUInt16LE(c.date, 14);
+      ch.writeUInt32LE(c.crc, 16); ch.writeUInt32LE(needSize ? U32 : c.size, 20); ch.writeUInt32LE(needSize ? U32 : c.size, 24);
+      ch.writeUInt16LE(c.nameBuf.length, 28); ch.writeUInt16LE(extra.length, 30); ch.writeUInt16LE(0, 32);
+      ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36);
+      ch.writeUInt32LE((((c.dir ? 0o040000 : 0o100000) | (c.mode || (c.dir ? 0o755 : 0o644))) << 16 | (c.dir ? 0x10 : 0)) >>> 0, 38);
+      ch.writeUInt32LE(needOff ? U32 : c.start, 42);
+      await write(Buffer.concat([ch, c.nameBuf, extra]));
+    }
+    const cdSize = offset - cdStart, count = central.length;
+    if (count >= 0xFFFF || cdSize >= U32 || cdStart >= U32) {
+      const z64At = offset;
+      const r = Buffer.alloc(56);
+      r.writeUInt32LE(0x06064b50, 0); r.writeBigUInt64LE(44n, 4); r.writeUInt16LE((3 << 8) | 45, 12); r.writeUInt16LE(45, 14);
+      r.writeUInt32LE(0, 16); r.writeUInt32LE(0, 20); r.writeBigUInt64LE(BigInt(count), 24); r.writeBigUInt64LE(BigInt(count), 32);
+      r.writeBigUInt64LE(BigInt(cdSize), 40); r.writeBigUInt64LE(BigInt(cdStart), 48);
+      const loc = Buffer.alloc(20);
+      loc.writeUInt32LE(0x07064b50, 0); loc.writeUInt32LE(0, 4); loc.writeBigUInt64LE(BigInt(z64At), 8); loc.writeUInt32LE(1, 16);
+      await write(Buffer.concat([r, loc]));
+    }
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(Math.min(count, 0xFFFF), 8); end.writeUInt16LE(Math.min(count, 0xFFFF), 10);
+    end.writeUInt32LE(Math.min(cdSize, U32), 12); end.writeUInt32LE(Math.min(cdStart, U32), 16);
+    await write(end);
+    res.end();
+  } catch (err) {
+    if (!closed) console.error('zip:', err.message);
+    res.destroy();
+  }
+}
+
 async function receiveFile(req, p, { mkdirs = false, overwrite = true } = {}) {
   const { abs, rel } = resolvePath(p, { write: true });
   const dir = path.dirname(abs);
@@ -577,6 +749,9 @@ async function handle(req, res) {
       const { abs, rel } = resolvePath(q.get('path'), { allowTrash: true });
       return streamFile(req, res, abs, path.basename(rel), { download: q.get('download') === '1' });
     }
+
+    case 'GET /api/zip':
+      return streamZip(req, res, q.getAll('path'));
 
     case 'PUT /api/file':
       if (q.get('upload')) return send(res, 200, await receiveChunk(req, q.get('path'), {

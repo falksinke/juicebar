@@ -344,7 +344,7 @@ function openContext(e, x, y) {
   } else {
     if (!e.isDir) items.push(['open', 'Open', () => openEntry(e)]);
     if (state.view === 'recents' || state.view === 'search') items.push(['folder', 'Show in folder', () => go('drive', parentOf(e.path))]);
-    if (!e.isDir) items.push(['download', 'Download', () => downloadItems(selectedOr(e))]);
+    items.push(['download', e.isDir ? 'Download as zip' : 'Download', () => downloadItems(selectedOr(e))]);
     if (!e.isDir) items.push(['link', 'Copy link', () => share(e)]);
     items.push('-', ['pencil', 'Rename', () => renameItem(e)]);
     items.push(['trash', 'Delete', () => deleteItems(selectedOr(e)), 'danger']);
@@ -390,11 +390,19 @@ async function restoreItems(items) {
   if (last && !failed) toast(items.length === 1 ? `Restored to ${parentOf(last.path) === '/' ? 'Drive' : parentOf(last.path)}` : `Restored ${items.length} items`);
   load();
 }
+function clickDownload(href, name) {
+  const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); a.remove();
+}
 function downloadItems(items) {
-  items.filter(e => !e.isDir).forEach((e, i) => setTimeout(() => {
-    const a = document.createElement('a'); a.href = fileUrl(e.path, '&download=1'); a.download = e.name; document.body.append(a); a.click(); a.remove();
-  }, i * 350));
-  if (items.some(e => e.isDir)) toast('Folders cannot be downloaded yet; open them to download files.', true);
+  if (!items.length) return;
+  // Files alone keep their direct download; anything with a folder comes down as one streamed zip.
+  if (items.some(e => e.isDir)) {
+    const qs = items.map(e => 'path=' + encodeURIComponent(e.path)).join('&');
+    clickDownload(`/api/zip?${qs}`, items.length === 1 ? `${items[0].name}.zip` : `JuiceDrive ${items.length} items.zip`);
+    toast(items.length === 1 ? `Zipping ${items[0].name}…` : `Zipping ${items.length} items…`);
+    return;
+  }
+  items.forEach((e, i) => setTimeout(() => clickDownload(fileUrl(e.path, '&download=1'), e.name), i * 350));
 }
 async function share(e) {
   try { const r = await api('POST', '/api/share', { path: e.path }); await copy(r.url, 'Link copied. Anyone with the link can download this file.'); loadShareMap(); }

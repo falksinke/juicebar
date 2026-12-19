@@ -74,6 +74,10 @@ The command prints one JSON object and exits. It reads the kernel mount table, s
 
 Unknown measurements are JSON `null`. An unreachable endpoint still produces a valid status object and a successful exit.
 
+## iPhone and iPad
+
+`ios/` holds JuiceDrive, a SwiftUI app for browsing, previewing and uploading files on the volume from an iPhone or iPad. It talks to the server in `web/` on the Mac. See [ios/README.md](ios/README.md).
+
 ## Build
 
 Requires macOS 14 or later, the Xcode command line tools and Rust (`brew install rust`). No Xcode project is needed.

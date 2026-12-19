@@ -1,0 +1,13 @@
+name: JuiceBar
+on:
+  push:
+    paths: ["*.swift", "Finder/**", "search/**", "build.sh", ".github/workflows/juicebar.yml"]
+  pull_request:
+    paths: ["*.swift", "Finder/**", "search/**", "build.sh", ".github/workflows/juicebar.yml"]
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh

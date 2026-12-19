@@ -8,7 +8,7 @@ enum Explain {
 
     static let cost: [String: String] = [
         "month-to-date": "Estimated charges accrued this UTC month. Storage is prorated using the first inventory as a stand-in for earlier days of the month, up to the estimated creation date. Requests come from mount counters, where gaps can reduce the estimate.",
-        "projection": "Adds remaining storage at the current level. For unobserved elapsed time and the rest of the month, it assumes the mount keeps making requests at the pace measured over up to 30 days of uptime. With fewer than seven days of coverage, the estimate is provisional.",
+        "projection": "Adds remaining storage at the current level. For unobserved elapsed time and the rest of the month, it assumes the mount keeps making requests at its recent pace: the last 7 days when they cover at least 3 days of uptime, otherwise up to 30 days. Days whose request cost runs more than three times the median day, such as an initial migration, are left out of that pace but still count in the month so far. With fewer than seven days of coverage, the estimate is provisional.",
         "last-month": "The estimate from the previous UTC calendar month. The monthly table flags partial coverage.",
         "breakdown": "Recorded storage and observed mount activity through the latest sample. Coverage measures how much mount uptime is represented by the request counters over the past 30 days.",
         "storage": "Uncompressed slice bytes, less staged uploads and the portion attributed to trash. If compression is enabled, JuiceBar uses allocated filesystem space as a proxy. Rates are tiered and this row shows the first tier.",

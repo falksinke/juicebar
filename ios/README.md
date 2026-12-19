@@ -8,7 +8,7 @@ JuiceFS is mounted on the Mac only, so the app talks to the small server in `web
 
 - Browse folders, sort by name, date or size, and search the whole volume.
 - Open any file in Quick Look (PDF, Office, images, video, audio, text) and save or send it with the share sheet.
-- Upload photos and videos from Photos, or files from the Files app, into the current folder. Uploads run one at a time with progress, cancel and retry.
+- Upload photos and videos from Photos, or files from the Files app, into the current folder. Uploads run one at a time in resumable 4 MB chunks, with progress, cancel and retry; a dropped connection picks up where it stopped.
 - New folder, rename, move to Trash, restore from Trash, copy a share link.
 - iPad gets a two-column layout with date and size columns; iPhone collapses to a stack.
 - The access token lives in the Keychain.
@@ -16,11 +16,10 @@ JuiceFS is mounted on the Mac only, so the app talks to the small server in `web
 ## Set up the server on the Mac
 
 ```sh
-node web/server.mjs                 # prints the access token (also in ~/.juicefs/juiceweb-token)
-tailscale serve --bg 8787           # HTTPS from your phone at https://<mac>.<tailnet>.ts.net
+node web/server.mjs     # token in ~/.juicefs/juiceweb-token
 ```
 
-For home Wi-Fi only, start the server with `JUICEWEB_HOST=0.0.0.0` and enter `<mac-ip>:8787` in the app. Plain `http://` is only allowed to local IPs and `.local` names.
+Expose it over HTTPS with Tailscale, for example Funnel on a path: `tailscale funnel --bg --set-path /juicedrive http://127.0.0.1:<port>`, then enter `https://<mac>.<tailnet>.ts.net/juicedrive` in the app (the path is part of the address). For home Wi-Fi only, start the server with `JUICEWEB_HOST=0.0.0.0` and enter `<mac-ip>:<port>`. Plain `http://` is only allowed to local IPs and `.local` names.
 
 ## Build
 

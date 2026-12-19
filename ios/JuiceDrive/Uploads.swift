@@ -36,7 +36,8 @@ final class UploadManager: ObservableObject {
     @Published private(set) var completedCount = 0
 
     private var running: Task<Void, Never>?
-    private var currentUpload: Task<(Data, URLResponse), Error>?
+    private var currentUpload: Task<Void, Error>?
+    nonisolated static let chunkSize = 4 * 1024 * 1024
     private var currentID: UUID?
     private var rateSamples: [(Date, Int64)] = []
     private let session = URLSession(configuration: .default)
@@ -115,19 +116,54 @@ final class UploadManager: ObservableObject {
         }
     }
 
+    /// Sends the file in resumable 4 MB chunks (PUT /api/file?upload=&offset=&total=). A 409 from the server
+    /// carries the offset it already has, so a dropped connection resumes instead of starting over.
     private func upload(_ item: UploadItem, api: DriveAPI) async {
         currentID = item.id
         update(item.id) { $0.state = .uploading(0) }
-        let delegate = ProgressDelegate { [weak self] sent, total in
-            Task { @MainActor in self?.progress(item.id, sent: sent, total: total) }
-        }
         let session = self.session
-        let request = api.uploadRequest(to: item.destination)
-        let upload = Task { try await session.upload(for: request, fromFile: item.source, delegate: delegate) }
-        currentUpload = upload
+        let uploadID = item.id.uuidString.replacingOccurrences(of: "-", with: "")
+        let source = item.source
+        let total = item.size
+        let destination = item.destination
+        let id = item.id
+        let task = Task.detached { [weak self] in
+            let handle = try FileHandle(forReadingFrom: source)
+            defer { try? handle.close() }
+            var offset: Int64 = 0
+            var retries = 0
+            repeat {
+                try Task.checkCancellation()
+                try handle.seek(toOffset: UInt64(offset))
+                let chunk = try handle.read(upToCount: UploadManager.chunkSize) ?? Data()
+                let base = offset
+                let delegate = ProgressDelegate { sent, _ in
+                    Task { @MainActor in self?.progress(id, sent: base + sent, total: total) }
+                }
+                let request = api.chunkRequest(to: destination, upload: uploadID, offset: offset, total: total)
+                do {
+                    let (data, response) = try await session.upload(for: request, from: chunk, delegate: delegate)
+                    if let http = response as? HTTPURLResponse, http.statusCode == 409,
+                       let received = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["received"] as? NSNumber {
+                        offset = received.int64Value          // server already has this much: resume there
+                        continue
+                    }
+                    try DriveAPI.check(data, response)
+                    offset += Int64(chunk.count)
+                    retries = 0
+                } catch let error as URLError where error.code != .cancelled && retries < 3 {
+                    retries += 1                               // brief network drop: wait and retry this chunk
+                    try await Task.sleep(for: .seconds(Double(retries) * 2))
+                }
+            } while offset < total
+            if total == 0 {                                    // empty file: one plain PUT
+                let (data, response) = try await session.upload(for: api.uploadRequest(to: destination), from: Data())
+                try DriveAPI.check(data, response)
+            }
+        }
+        currentUpload = task
         do {
-            let (data, response) = try await upload.value
-            try DriveAPI.check(data, response)
+            try await task.value
             update(item.id) { $0.state = .uploaded; $0.sent = $0.size }
             completedCount += 1
             try? FileManager.default.removeItem(at: item.source)

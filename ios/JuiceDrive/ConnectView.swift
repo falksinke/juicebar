@@ -26,7 +26,7 @@ struct ConnectView: View {
                     .listRowBackground(Color.clear)
                 }
                 Section {
-                    TextField("my-mac.tailnet.ts.net", text: $server)
+                    TextField("my-mac.tailnet.ts.net/juicedrive", text: $server)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -52,9 +52,9 @@ struct ConnectView: View {
                     .disabled(server.isEmpty || token.isEmpty || connecting)
                 }
                 Section("On your Mac") {
-                    SetupStep(number: 1, text: "Start the server from the juicebar folder: `node web/server.mjs`")
-                    SetupStep(number: 2, text: "Copy the token it prints, or read it from `~/.juicefs/juiceweb-token`.")
-                    SetupStep(number: 3, text: "Make it reachable from your phone with Tailscale: `tailscale serve --bg 8787`, then use your Mac's `ts.net` name above. On your home Wi-Fi only, start it with `JUICEWEB_HOST=0.0.0.0` and enter the Mac's IP with `:8787`.")
+                    SetupStep(number: 1, text: "Run the server from the juicebar folder: `node web/server.mjs` (JuiceBar's launch agent can keep it running).")
+                    SetupStep(number: 2, text: "Paste the token from `~/.juicefs/juiceweb-token` on the Mac.")
+                    SetupStep(number: 3, text: "Enter the server's address, including any path, such as your Tailscale Funnel or Serve URL ending in `/juicedrive`. On home Wi-Fi you can also use the Mac's IP and port.")
                 }
             }
             .font(.app(16))

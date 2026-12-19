@@ -195,6 +195,14 @@ final class DriveAPI: Sendable {
         return data
     }
 
+    /// One chunk of a resumable upload; the server answers {received, done} and the entry on the last chunk.
+    func chunkRequest(to path: String, upload: String, offset: Int64, total: Int64) -> URLRequest {
+        var r = request("api/file", ["path": path, "upload": upload, "offset": String(offset), "total": String(total)], method: "PUT")
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 120
+        return r
+    }
+
     func uploadRequest(to path: String) -> URLRequest {
         var r = request("api/file", ["path": path], method: "PUT")
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")

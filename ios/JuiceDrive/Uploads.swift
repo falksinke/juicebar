@@ -36,7 +36,7 @@ final class UploadManager: ObservableObject {
     @Published private(set) var completedCount = 0
 
     private var running: Task<Void, Never>?
-    private var currentTask: URLSessionTask?
+    private var currentUpload: Task<(Data, URLResponse), Error>?
     private var currentID: UUID?
     private var rateSamples: [(Date, Int64)] = []
     private let session = URLSession(configuration: .default)
@@ -83,7 +83,7 @@ final class UploadManager: ObservableObject {
     }
 
     func cancel(_ item: UploadItem) {
-        if item.id == currentID { currentTask?.cancel() }
+        if item.id == currentID { currentUpload?.cancel() }
         update(item.id) { $0.state = .cancelled }
     }
 
@@ -120,22 +120,24 @@ final class UploadManager: ObservableObject {
         update(item.id) { $0.state = .uploading(0) }
         let delegate = ProgressDelegate { [weak self] sent, total in
             Task { @MainActor in self?.progress(item.id, sent: sent, total: total) }
-        } onTask: { [weak self] task in
-            Task { @MainActor in self?.currentTask = task }
         }
+        let session = self.session
+        let request = api.uploadRequest(to: item.destination)
+        let upload = Task { try await session.upload(for: request, fromFile: item.source, delegate: delegate) }
+        currentUpload = upload
         do {
-            let (data, response) = try await session.upload(for: api.uploadRequest(to: item.destination), fromFile: item.source, delegate: delegate)
+            let (data, response) = try await upload.value
             try DriveAPI.check(data, response)
             update(item.id) { $0.state = .uploaded; $0.sent = $0.size }
             completedCount += 1
             try? FileManager.default.removeItem(at: item.source)
         } catch {
             if items.first(where: { $0.id == item.id })?.state != .cancelled {
-                let message = (error as? URLError)?.code == .cancelled ? "Cancelled" : error.localizedDescription
+                let message = (error as? URLError)?.code == .cancelled || error is CancellationError ? "Cancelled" : error.localizedDescription
                 update(item.id) { $0.state = .failed(message) }
             }
         }
-        currentTask = nil
+        currentUpload = nil
         currentID = nil
     }
 
@@ -153,15 +155,9 @@ final class UploadManager: ObservableObject {
 
 private final class ProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let onProgress: (Int64, Int64) -> Void
-    let onTask: (URLSessionTask) -> Void
 
-    init(onProgress: @escaping (Int64, Int64) -> Void, onTask: @escaping (URLSessionTask) -> Void) {
+    init(onProgress: @escaping (Int64, Int64) -> Void) {
         self.onProgress = onProgress
-        self.onTask = onTask
-    }
-
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        onTask(task)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {

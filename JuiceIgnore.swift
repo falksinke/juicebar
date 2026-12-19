@@ -197,21 +197,21 @@ final class JuiceIgnoreEngine: @unchecked Sendable {
         let now = Date()
         // Events can be dropped (sleep, a full queue), so the metadata is read again every 10 minutes.
         if now.timeIntervalSince(lastScan) > 600 { rescan() }
-        // One move per tick keeps the drive responsive; the rest wait for the next tick.
-        guard let rel = items.values.filter({ $0.status == .waiting })
-            .map(\.id)
-            .first(where: { now.timeIntervalSince(activity[$0] ?? .distantPast) >= Self.quiet }) else { return }
+        let ready = items.values.filter { $0.status == .waiting && now.timeIntervalSince(activity[$0.id] ?? .distantPast) >= Self.quiet }
+        // Existing build output and caches are dropped rather than copied: copying would download
+        // them from S3 and the next build recreates them here. Dropping is quick, so all go first.
+        let drops = ready.filter { !$0.fresh && !JuiceIgnoreMatcher.copies($0.kind) }.map(\.id)
+        for rel in drops {
+            do { try store.discard(rel); items[rel]?.status = .onMac; items[rel]?.size = 0; activity[rel] = nil }
+            catch { items[rel]?.status = .failed(error.localizedDescription) }
+        }
+        if !drops.isEmpty { publish(); return }
+        // One copy per tick keeps the drive responsive; the rest wait for the next tick.
+        guard let rel = ready.map(\.id).sorted().first else { return }
         items[rel]?.status = .moving
         publish()
         do {
-            // Existing build output and caches are dropped rather than copied: copying would
-            // download them from S3, and the next build recreates them on this Mac anyway.
-            if let item = items[rel], !item.fresh, !JuiceIgnoreMatcher.copies(item.kind) {
-                try store.discard(rel)
-                items[rel]?.size = 0
-            } else {
-                try store.moveOut(rel)
-            }
+            try store.moveOut(rel)
             items[rel]?.status = .onMac
             items[rel]?.fresh = false
             activity[rel] = nil

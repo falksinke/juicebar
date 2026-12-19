@@ -40,6 +40,35 @@ By default it uses this setup:
 
 The mount point, metadata URL and juicefs path can be changed on the Volume page. The launch agent label and `~/.juicefs` folder are constants in `Core.swift`.
 
+## Juice ignore
+
+Turn on **Juice ignore** under JuiceBar › Developer to keep re-downloadable folders out of S3. They stay where they are in your projects, but each one becomes a link to a mirror on this Mac at the same relative path (`~/Library/Application Support/JuiceBar/Ignored/<path>`, left out of Time Machine). Nothing inside is uploaded or downloaded.
+
+JuiceBar recognises these folders by itself:
+
+| Folder | When |
+|---|---|
+| `node_modules` | next to `package.json`, not in pnpm projects |
+| any folder | containing `pyvenv.cfg` (Python virtual environments) |
+| `target` | next to `Cargo.toml` |
+| `.next`, `.nuxt`, `.svelte-kit` | next to `package.json` |
+| `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.nox` | always |
+| `.turbo`, `.parcel-cache`, `.gradle`, `.terraform`, `DerivedData` | always |
+| `.angular`, `.build`, `Pods`, `build`, `.dart_tool` | next to `angular.json`, `Package.swift`, `Podfile`, `build.gradle(.kts)`, `pubspec.yaml` |
+
+A `.juiceignore` file adds or removes folders for its folder and everything below it, like a small `.gitignore` for folders: a name (`dist`) matches at any depth, a path with a slash (`app/build`) matches exactly there, and `!target` keeps folders on JuiceFS. Deeper files and later lines win.
+
+Existing folders are found in the SQLite metadata, never by walking the mount. New ones are caught through FSEvents: a folder that a tool has just created is swapped for a link while still empty; otherwise JuiceBar copies it to this Mac once nothing has changed inside it for 15 seconds, swaps in the link and deletes the drive copy (it goes to JuiceFS trash). With writeback and an upload delay, blocks deleted before the delay ends never reach S3. A move needs the folder's size plus 3 GB free; otherwise the folder shows **Delete Instead**, which drops the drive copy so the next install or build recreates it on this Mac.
+
+How tools treat the link, tested with npm 10.9, pnpm, cargo, uv and Python's venv:
+
+- cargo and uv write through the link. `cargo clean` deletes the link; the next build's `target` is moved back.
+- npm replaces the link with a real folder on every `npm install`, `npm ci` and `npm uninstall`. JuiceBar moves it back after the install. Relative workspace links such as `node_modules/a -> ../packages/a` are rewritten to absolute paths so they still resolve.
+- pnpm deletes the folder behind the link and fails, so pnpm projects are not touched.
+- `python -m venv` cannot create a new environment over a link; delete the link first or use uv.
+
+Other Macs, the phone and the web portal see ignored folders as links to nowhere. **Keep on JuiceFS** copies a folder back and adds `!name` to the project's `.juiceignore`.
+
 ## Clone instantly
 
 Select a file or project in Finder and choose **Clone Instantly**. JuiceBar creates the first available sibling named `<name> clone N` and reveals it. Enable the Finder extension in System Settings. Upload badges can be off.
@@ -97,3 +126,4 @@ The binary also has a few headless modes for development:
 - `--badge-status-test` samples the live metadata, staging queue and upload gauge, and prints path counts and examples without opening Finder or publishing a snapshot.
 - `--agent-instructions on|off` adds or removes the myspace passage in every installed coding agent's global instructions.
 - `--watch-test` prints file events on the mount for 12 seconds.
+- `--juice-ignore-test` checks the juice ignore rules and moves, links, swaps and restores folders in a temporary folder (never the mount).

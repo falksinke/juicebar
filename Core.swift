@@ -94,8 +94,9 @@ final class FileWatcher {
 
     func start(path: String) { start(paths: [path]) }
 
+    /// `latency` is how long FSEvents gathers events before delivering them.
     @discardableResult
-    func start(paths: [String]) -> Bool {
+    func start(paths: [String], latency: CFTimeInterval = 1.0) -> Bool {
         guard let onEvents else { return false }
         // Each stream keeps its own callback, including while a previous mount is stopping.
         let handler = Handler(onEvents)
@@ -117,7 +118,7 @@ final class FileWatcher {
         let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
         stream = withExtendedLifetime(handler) {
             FSEventStreamCreate(nil, cb, &ctx, paths as CFArray,
-                                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, flags)
+                                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags)
         }
         guard let stream else { return false }
         FSEventStreamSetDispatchQueue(stream, queue)
@@ -343,6 +344,7 @@ final class Monitor: ObservableObject {
     func reloadSettings() {
         let s = MountSettings.load()
         badges?.configure(s, enabled: finderBadges)
+        if badges != nil { JuiceIgnoreEngine.shared.configure(s) }
         warnings.configure(s)
         cacheLimit = s.cacheGB * 1_073_741_824
         writeback = s.bool("writeback")

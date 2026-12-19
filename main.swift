@@ -221,6 +221,7 @@ struct JuiceBarApp: App {
         Typography.register()
         let args = CommandLine.arguments
         if args.contains("--batch-test") { BatchCheck.run(); exit(0) }
+        if args.contains("--juice-ignore-test") { JuiceIgnoreCheck.run() }
         if args.contains("--s3-cost-test") { S3CostCheck.run() }
         if args.contains("--badge-status-test") {
             do { try checkBadgeStatus(); exit(0) }
